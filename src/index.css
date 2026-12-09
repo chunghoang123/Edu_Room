@@ -1,0 +1,140 @@
+:root {
+  --ink: #14211c;
+  --ink-2: #21332b;
+  --muted: #5f6f65;
+  --muted-2: #627266;
+  --paper: #f4f5ef;
+  --paper-deep: #eceee6;
+  --card: #ffffff;
+  --line: #e1e6de;
+  --line-strong: #d3dbd1;
+  --primary: #0e7c66;
+  --primary-dark: #095b4c;
+  --primary-soft: #e4f4ef;
+  --lime: #c9f26b;
+  --lime-dark: #9ecb3b;
+  --coral: #cf4633;
+  --coral-soft: #fff0ed;
+  --amber: #e9a53a;
+  --amber-dark: #96600f;
+  --amber-soft: #fff6e5;
+  --blue: #4c7dff;
+  --blue-soft: #edf2ff;
+  --purple: #9b6bff;
+  --purple-soft: #f5efff;
+  --shadow-sm: 0 2px 8px rgba(20, 33, 28, 0.04);
+  --shadow-md: 0 14px 34px rgba(20, 33, 28, 0.08);
+  --shadow-lg: 0 26px 70px rgba(12, 32, 25, 0.16);
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 26px;
+  --radius-xl: 34px;
+  --sans: 'Be Vietnam Pro', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: 'SFMono-Regular', ui-monospace, 'Cascadia Code', 'Roboto Mono', monospace;
+
+  font-family: var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--paper);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img,
+svg {
+  display: block;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  letter-spacing: -0.035em;
+}
+
+::selection {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd4ca;
+  border: 3px solid var(--paper);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #aeb9ae;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.sidebar :focus-visible,
+.classroom :focus-visible,
+.upcoming-hero :focus-visible,
+.class-detail-cover :focus-visible {
+  outline-color: var(--lime);
+}
