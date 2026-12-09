@@ -1,0 +1,18 @@
+# Profile prod: PostgreSQL (SRS). Khai báo đủ biến môi trường trước khi chạy.
+# Lệnh chạy nhanh bằng Docker: xem docker-compose.yml cùng thư mục.
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/eduroom}
+    username: ${SPRING_DATASOURCE_USERNAME:eduroom}
+    password: ${SPRING_DATASOURCE_PASSWORD:eduroom}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      # MVP chưa dùng Flyway nên để Hibernate tự tạo/cập nhật bảng khi chạy lần đầu với Docker.
+      # Khi lên production thật, chuyển sang migration có phiên bản (Flyway) và đặt lại validate.
+      ddl-auto: update
+    show-sql: false
+
+eduroom:
+  seed:
+    enabled: ${SEED_ENABLED:false}

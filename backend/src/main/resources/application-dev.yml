@@ -1,0 +1,15 @@
+# Profile dev: H2 dạng file (không cần cài PostgreSQL), tự tạo bảng + dữ liệu mẫu.
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/eduroom;MODE=PostgreSQL;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+  h2:
+    console:
+      enabled: true
+      path: /h2-console

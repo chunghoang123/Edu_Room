@@ -17,6 +17,13 @@ import { Dashboard } from './pages/Dashboard'
 import { LibraryPage } from './pages/LibraryPage'
 import { MessagesPage } from './pages/MessagesPage'
 import { SchedulePage } from './pages/SchedulePage'
+import {
+  createClassRemote,
+  fetchClasses,
+  fetchTodos,
+  isBackendReachable,
+  setTodoDoneRemote,
+} from './api/client'
 import type { ClassItem, CreateClassInput, Page } from './types'
 import './App.css'
 
@@ -81,13 +88,54 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [page])
 
+  // Ưu tiên dữ liệu thật từ backend; backend chưa chạy thì giữ dữ liệu mẫu bên dưới.
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const [remoteClasses, remoteTodos] = await Promise.all([fetchClasses(), fetchTodos()])
+        if (cancelled) return
+        if (remoteClasses.length > 0) setClasses(remoteClasses)
+        if (remoteTodos.length > 0) setTasks(remoteTodos)
+      } catch {
+        // Backend chưa sẵn sàng: giao diện tiếp tục dùng mock data như trước.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const toggleTask = (id: string) => {
+    const currentTask = tasks.find((task) => task.id === id)
+    if (!currentTask) return
+    const nextDone = !currentTask.done
     setTasks((current) =>
-      current.map((task) => (task.id === id ? { ...task, done: !task.done } : task)),
+      current.map((task) => (task.id === id ? { ...task, done: nextDone } : task)),
     )
+    if (isBackendReachable()) {
+      setTodoDoneRemote(id, nextDone).catch(() => {
+        setTasks((current) =>
+          current.map((task) => (task.id === id ? { ...task, done: currentTask.done } : task)),
+        )
+        notify('Không đồng bộ được với máy chủ, đã hoàn tác thay đổi.')
+      })
+    }
   }
 
-  const createClass = (input: CreateClassInput) => {
+  const createClass = async (input: CreateClassInput) => {
+    if (isBackendReachable()) {
+      try {
+        const created = await createClassRemote(input)
+        setClasses((current) => [created, ...current])
+        setCreateOpen(false)
+        setPage('classes')
+        notify(`Đã tạo lớp “${input.title}”.`)
+        return
+      } catch {
+        notify('Không lưu được lớp lên máy chủ, đã tạo cục bộ trên trình duyệt.')
+      }
+    }
     const visual = subjectVisuals[input.subject] ?? subjectVisuals['Toán học']
     const newClass: ClassItem = {
       id: `class-${Date.now()}`,

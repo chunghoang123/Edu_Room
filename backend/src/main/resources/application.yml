@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: eduroom-backend
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jpa:
+    # Giữ EntityManager mở trong request để controller map DTO từ entity lười (lazy) an toàn.
+    open-in-view: true
+
+server:
+  port: ${PORT:8080}
+
+# Cấu hình nghiệp vụ EduRoom (xem BackendProperties)
+eduroom:
+  jwt:
+    # BẮT BUỘC đổi qua biến môi trường EDUROOM_JWT_SECRET khi triển khai thật.
+    secret: ${EDUROOM_JWT_SECRET:eduroom-dev-secret-change-me-in-production-please}
+    access-minutes: ${EDUROOM_JWT_ACCESS_MINUTES:120}
+    refresh-days: ${EDUROOM_JWT_REFRESH_DAYS:7}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  seed:
+    enabled: ${SEED_ENABLED:true}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include:
+          - health
+          - info
