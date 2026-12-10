@@ -142,6 +142,217 @@ class P0LegalFlowTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void consentGuardianRules_under16Over16_andOnBehalfOnlyOrgAdmin() throws Exception {
+        String teacherToken = registerTeacher("p0.consent.teacher@eduroom.vn");
+        String orgId = firstOrgId(teacherToken);
+        String classId = createClass(teacherToken, orgId, "Lớp Consent");
+
+        String under16Id = registerStudent("p0.consent.u16@eduroom.vn", "2016-01-01");
+        String over16Id = registerStudent("p0.consent.o16@eduroom.vn", "2008-01-01");
+        addMember(teacherToken, orgId, "p0.consent.u16@eduroom.vn", "STUDENT");
+        addMember(teacherToken, orgId, "p0.consent.o16@eduroom.vn", "STUDENT");
+        enroll(teacherToken, classId, under16Id);
+        enroll(teacherToken, classId, over16Id);
+        String under16Token = login("p0.consent.u16@eduroom.vn", "Student123!");
+        String over16Token = login("p0.consent.o16@eduroom.vn", "Student123!");
+
+        // Dưới 16 tự đồng ý -> bị chặn
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + under16Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"RECORDING\",\"granted\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("GUARDIAN_CONSENT_REQUIRED"));
+
+        // Dưới 16, đủ 7 tuổi: có giám hộ nhưng thiếu đồng thuận của trẻ -> chặn
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + under16Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(guardianBody(null, false)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("GUARDIAN_CONSENT_REQUIRED"));
+
+        // Đủ giám hộ + childAssent -> VALID
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + under16Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(guardianBody(null, true)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("VALID"))
+                .andExpect(jsonPath("$.givenBy").value("GUARDIAN"))
+                .andExpect(jsonPath("$.userId").value(Integer.parseInt(under16Id)))
+                .andExpect(jsonPath("$.organizationId").value(Integer.parseInt(orgId)));
+
+        // Giáo viên thường trong tổ chức không ghi hộ được (chỉ org-ADMIN)
+        registerTeacher("p0.consent.teacher2@eduroom.vn");
+        addMember(teacherToken, orgId, "p0.consent.teacher2@eduroom.vn", "TEACHER");
+        String teacher2Token = login("p0.consent.teacher2@eduroom.vn", "Teacher123!");
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + teacher2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(guardianBody(under16Id, true)))
+                .andExpect(status().isForbidden());
+
+        // Org-ADMIN ghi hộ được cho học sinh
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(guardianBody(under16Id, true)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.userId").value(Integer.parseInt(under16Id)));
+
+        // Từ đủ 16 tự đồng ý được
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + over16Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"RECORDING\",\"granted\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("VALID"));
+
+        // guardianUserId không tồn tại -> 400
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + over16Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"RECORDING\",\"granted\":true,"
+                                + "\"guardianUserId\":999999999}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void recordingGate_globalConsentCounts_sessionWithdrawnOverrides_orgFlagBlocks() throws Exception {
+        String teacherToken = registerTeacher("p0.gate.teacher@eduroom.vn");
+        String orgId = firstOrgId(teacherToken);
+        String classId = createClass(teacherToken, orgId, "Lớp Cổng Ghi Hình");
+        String studentId = registerStudent("p0.gate.student@eduroom.vn", "2008-06-06");
+        addMember(teacherToken, orgId, "p0.gate.student@eduroom.vn", "STUDENT");
+        enroll(teacherToken, classId, studentId);
+        String studentToken = login("p0.gate.student@eduroom.vn", "Student123!");
+
+        // Consent toàn cục VALID giúp mở cổng ghi hình cho buổi học
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"RECORDING\",\"granted\":true}"))
+                .andExpect(status().isCreated());
+        String session1 = createSession(teacherToken, classId, "Buổi toàn cục", 1);
+        mockMvc.perform(post("/api/sessions/" + session1 + "/start")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recording\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recording").value(true));
+        mockMvc.perform(post("/api/sessions/" + session1 + "/end")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk());
+
+        // Thu hồi theo đúng buổi thắng consent toàn cục
+        String session2 = createSession(teacherToken, classId, "Buổi thu hồi", 2);
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\":" + session2 + ",\"purpose\":\"RECORDING\",\"granted\":false}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WITHDRAWN"));
+        mockMvc.perform(post("/api/sessions/" + session2 + "/start")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recording\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CONSENT_REQUIRED"));
+
+        // Tổ chức tắt ghi hình -> chặn cứng kể cả đã đủ consent
+        mockMvc.perform(patch("/api/organizations/" + orgId + "/settings")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"allowRecording\":false}"))
+                .andExpect(status().isOk());
+        String session3 = createSession(teacherToken, classId, "Buổi bị tổ chức chặn", 3);
+        mockMvc.perform(post("/api/sessions/" + session3 + "/start")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recording\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("RECORDING_DISABLED_BY_ORG"));
+    }
+
+    private static String guardianBody(String subjectUserId, boolean childAssent) {
+        String subject = subjectUserId == null ? "" : "\"subjectUserId\":" + subjectUserId + ",";
+        return "{" + subject + "\"purpose\":\"RECORDING\",\"granted\":true,\"givenBy\":\"GUARDIAN\","
+                + "\"guardianName\":\"Phụ huynh A\",\"guardianRelation\":\"Mẹ\","
+                + "\"guardianContact\":\"0900000000\",\"childAssent\":" + childAssent + "}";
+    }
+
+    private String registerTeacher(String email) throws Exception {
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"Teacher123!\","
+                                + "\"fullName\":\"Giáo Viên P0\",\"role\":\"TEACHER\"}"))
+                .andExpect(status().isCreated());
+        return login(email, "Teacher123!");
+    }
+
+    private String registerStudent(String email, String dateOfBirth) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"Student123!\","
+                                + "\"fullName\":\"Học Sinh P0\",\"role\":\"STUDENT\","
+                                + "\"dateOfBirth\":\"" + dateOfBirth + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return extractFirst(result.getResponse().getContentAsString(), "\"id\":(\\d+)");
+    }
+
+    private String firstOrgId(String token) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/organizations/mine")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        return extractFirst(result.getResponse().getContentAsString(), "\"id\":(\\d+)");
+    }
+
+    private String createClass(String token, String orgId, String title) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/classes")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"" + title + "\",\"subject\":\"Toán học\","
+                                + "\"grade\":\"Lớp P0\",\"time\":\"02:00 – 03:00\",\"capacity\":30,"
+                                + "\"organizationId\":" + orgId + "}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return extractFirst(result.getResponse().getContentAsString(), "\"id\":\"(\\d+)\"");
+    }
+
+    private void addMember(String token, String orgId, String email, String role) throws Exception {
+        mockMvc.perform(post("/api/organizations/" + orgId + "/members")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"fullName\":\"Thành viên P0\","
+                                + "\"role\":\"" + role + "\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    private void enroll(String token, String classId, String studentId) throws Exception {
+        mockMvc.perform(post("/api/classes/" + classId + "/enrollments")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"studentId\":" + studentId + "}"))
+                .andExpect(status().isCreated());
+    }
+
+    private String createSession(String token, String classId, String title, int day) throws Exception {
+        String date = java.time.LocalDate.of(2033, 3, day).toString();
+        MvcResult result = mockMvc.perform(post("/api/sessions")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"classId\":" + classId + ",\"title\":\"" + title + "\","
+                                + "\"startsAt\":\"" + date + "T02:00:00\","
+                                + "\"endsAt\":\"" + date + "T03:00:00\",\"room\":\"Phòng P0-" + day + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return extractFirst(result.getResponse().getContentAsString(), "\"id\":(\\d+)");
+    }
+
     private String login(String email, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

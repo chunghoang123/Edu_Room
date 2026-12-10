@@ -5,6 +5,8 @@ import com.eduroom.backend.common.TimeFormatter;
 import com.eduroom.backend.domain.Attendance;
 import com.eduroom.backend.domain.ChatMessage;
 import com.eduroom.backend.domain.ClassSession;
+import com.eduroom.backend.domain.Consent;
+import com.eduroom.backend.domain.Organization;
 import com.eduroom.backend.domain.SchoolClass;
 import com.eduroom.backend.domain.User;
 import com.eduroom.backend.repository.AttendanceRepository;
@@ -13,23 +15,29 @@ import com.eduroom.backend.repository.ClassEnrollmentRepository;
 import com.eduroom.backend.repository.ClassSessionRepository;
 import com.eduroom.backend.repository.ConsentRepository;
 import com.eduroom.backend.security.AppUserPrincipal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Buổi học theo lịch tuần, vòng đời buổi học (SCHEDULED → LIVE → ENDED),
+ * Buổi học theo lịch tuần, vòng đời buổi học (SCHEDULED → LIVE → ENDED, có thể CANCELLED),
  * điểm danh/giơ tay/micro/camera, chat trong lớp và trạng thái phòng học trực tuyến.
- * Trước khi bật ghi hình có kiểm tra đồng thuận của học sinh (yêu cầu BR-10 trong SRS).
+ * Trước khi bật ghi hình có kiểm tra đồng thuận của học sinh (BR-10).
  */
 @Service
 @Transactional
 public class SessionService {
+
+    private static final int LATE_AFTER_MINUTES = 10;
 
     private final ClassSessionRepository sessionRepository;
     private final AttendanceRepository attendanceRepository;
@@ -37,6 +45,7 @@ public class SessionService {
     private final ChatMessageRepository chatMessageRepository;
     private final ConsentRepository consentRepository;
     private final ClassService classService;
+    private final OrganizationService organizationService;
     private final PollService pollService;
     private final AuditService auditService;
 
@@ -46,6 +55,7 @@ public class SessionService {
                           ChatMessageRepository chatMessageRepository,
                           ConsentRepository consentRepository,
                           ClassService classService,
+                          OrganizationService organizationService,
                           PollService pollService,
                           AuditService auditService) {
         this.sessionRepository = sessionRepository;
@@ -54,6 +64,7 @@ public class SessionService {
         this.chatMessageRepository = chatMessageRepository;
         this.consentRepository = consentRepository;
         this.classService = classService;
+        this.organizationService = organizationService;
         this.pollService = pollService;
         this.auditService = auditService;
     }
@@ -67,10 +78,12 @@ public class SessionService {
                              String room, String status, boolean recording) {
     }
 
-    public record ParticipantDto(String id, String name, String role, boolean mic, boolean hand, boolean camera) {
+    public record ParticipantDto(String id, String name, String role, boolean mic, boolean hand,
+                                 boolean camera, String attendanceStatus, long durationMinutes) {
     }
 
-    public record AttendanceDto(Long id, Long sessionId, Long userId, boolean mic, boolean camera, boolean hand) {
+    public record AttendanceDto(Long id, Long sessionId, Long userId, boolean mic, boolean camera,
+                                boolean hand, String status, long durationSeconds) {
     }
 
     public record SessionMessageDto(String id, String author, String text, String time, boolean mine) {
@@ -85,18 +98,23 @@ public class SessionService {
     }
 
     @Transactional(readOnly = true)
-    public List<ScheduleDto> week(LocalDate date) {
+    public List<ScheduleDto> week(AppUserPrincipal me, LocalDate date) {
         LocalDate monday = date.with(java.time.DayOfWeek.MONDAY);
         LocalDateTime from = monday.atStartOfDay();
         LocalDateTime to = monday.plusDays(7).atStartOfDay().minusNanos(1);
+        Set<Long> accessibleClassIds = classService.accessibleClasses(me).stream()
+                .map(SchoolClass::getId)
+                .collect(Collectors.toSet());
         return sessionRepository.findByStartsAtBetweenAndDeletedAtIsNullOrderByStartsAtAsc(from, to).stream()
+                .filter(session -> me.isAdmin() || accessibleClassIds.contains(session.getSchoolClass().getId()))
                 .map(this::toScheduleDto)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<SessionDto> listByClass(long classId) {
-        classService.loadActive(classId);
+    public List<SessionDto> listByClass(AppUserPrincipal me, long classId) {
+        SchoolClass schoolClass = classService.loadActive(classId);
+        classService.requireReadAccess(schoolClass, me);
         return sessionRepository.findBySchoolClassIdAndDeletedAtIsNullOrderByStartsAtAsc(classId).stream()
                 .map(this::toDto)
                 .toList();
@@ -105,15 +123,18 @@ public class SessionService {
     public SessionDto create(AppUserPrincipal me, CreateSessionCommand command) {
         SchoolClass schoolClass = classService.loadActive(command.classId());
         classService.requireClassOwner(schoolClass, me);
-        if (!command.endsAt().isAfter(command.startsAt())) {
+        if (command.startsAt() == null || command.endsAt() == null
+                || !command.endsAt().isAfter(command.startsAt())) {
             throw ApiException.badRequest("INVALID_TIME_RANGE", "Thời gian kết thúc phải sau thời gian bắt đầu");
         }
+        ensureNoConflict(schoolClass, command.startsAt(), command.endsAt(), command.room(), null);
+
         ClassSession session = new ClassSession();
         session.setSchoolClass(schoolClass);
         session.setTitle(isBlank(command.title()) ? schoolClass.getTitle() : command.title().trim());
         session.setStartsAt(command.startsAt());
         session.setEndsAt(command.endsAt());
-        session.setRoom(command.room());
+        session.setRoom(isBlank(command.room()) ? null : command.room().trim());
         session.setStatus(ClassSession.SessionStatus.SCHEDULED);
         session.setRecording(false);
         sessionRepository.save(session);
@@ -146,24 +167,34 @@ public class SessionService {
         if (session.getStatus() != ClassSession.SessionStatus.LIVE) {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATE", "Buổi học chưa bắt đầu");
         }
-        LocalDateTime now = LocalDateTime.now();
-        session.setStatus(ClassSession.SessionStatus.ENDED);
-        session.setEndedAt(now);
-        sessionRepository.save(session);
-        attendanceRepository.findBySessionIdOrderByJoinedAtAsc(sessionId).forEach(attendance -> {
-            if (attendance.getLeftAt() == null) {
-                attendance.setLeftAt(now);
-                attendanceRepository.save(attendance);
-            }
-        });
+        closeSession(session, LocalDateTime.now());
         auditService.logById(me.userId(), "SESSION_ENDED", "Session", session.getId(), session.getTitle());
+        return toDto(session);
+    }
+
+    /** Hủy buổi học đã lên lịch (BR-02: buổi CANCELLED không chặn lịch mới). */
+    public SessionDto cancel(long sessionId, AppUserPrincipal me) {
+        ClassSession session = loadSession(sessionId);
+        classService.requireClassOwner(session.getSchoolClass(), me);
+        if (session.getStatus() != ClassSession.SessionStatus.SCHEDULED) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATE",
+                    "Chỉ có thể hủy buổi học đang ở trạng thái chờ bắt đầu");
+        }
+        session.setStatus(ClassSession.SessionStatus.CANCELLED);
+        sessionRepository.save(session);
+        auditService.logById(me.userId(), "SESSION_CANCELLED", "Session", session.getId(), session.getTitle());
         return toDto(session);
     }
 
     public AttendanceDto join(long sessionId, AppUserPrincipal me) {
         ClassSession session = loadSession(sessionId);
         requireAccess(session, me);
+        if (session.getStatus() != ClassSession.SessionStatus.LIVE) {
+            throw new ApiException(HttpStatus.CONFLICT, "SESSION_NOT_LIVE",
+                    "Buổi học chưa bắt đầu hoặc đã kết thúc");
+        }
         User user = classService.loadUser(me.userId());
+        LocalDateTime now = LocalDateTime.now();
         Attendance attendance = attendanceRepository.findBySessionIdAndUserId(sessionId, me.userId())
                 .orElseGet(() -> {
                     Attendance created = new Attendance();
@@ -172,13 +203,32 @@ public class SessionService {
                     return created;
                 });
         boolean firstJoin = attendance.getJoinedAt() == null;
-        attendance.setJoinedAt(LocalDateTime.now());
+        if (firstJoin) {
+            attendance.setJoinedAt(now);
+            attendance.setStatus(now.isAfter(session.getStartsAt().plusMinutes(LATE_AFTER_MINUTES))
+                    ? Attendance.Status.LATE
+                    : Attendance.Status.PRESENT);
+        } else if (attendance.getStatus() == Attendance.Status.ABSENT
+                || attendance.getStatus() == Attendance.Status.EXCUSED) {
+            attendance.setStatus(now.isAfter(session.getStartsAt().plusMinutes(LATE_AFTER_MINUTES))
+                    ? Attendance.Status.LATE
+                    : Attendance.Status.PRESENT);
+        }
+        attendance.setLastJoinedAt(now);
         attendance.setLeftAt(null);
         if (firstJoin && session.getSchoolClass().getTeacher().getId().equals(me.userId())) {
             attendance.setMicOn(true);
             attendance.setCameraOn(true);
         }
         attendanceRepository.save(attendance);
+        return toAttendanceDto(attendance);
+    }
+
+    public AttendanceDto leave(long sessionId, AppUserPrincipal me) {
+        loadSession(sessionId);
+        Attendance attendance = attendanceRepository.findBySessionIdAndUserId(sessionId, me.userId())
+                .orElseThrow(() -> ApiException.notFound("Bản ghi điểm danh của bạn trong buổi học", sessionId));
+        closeAttendance(attendance, LocalDateTime.now());
         return toAttendanceDto(attendance);
     }
 
@@ -191,6 +241,36 @@ public class SessionService {
         if (camera != null) attendance.setCameraOn(camera);
         if (hand != null) attendance.setHandRaised(hand);
         attendanceRepository.save(attendance);
+        return toAttendanceDto(attendance);
+    }
+
+    /** Giáo viên/trợ giảng đánh dấu thủ công có phép/vắng cho một học sinh. */
+    public AttendanceDto markAttendance(long sessionId, long userId, AppUserPrincipal me, String rawStatus) {
+        ClassSession session = loadSession(sessionId);
+        classService.requireClassStaff(session.getSchoolClass(), me);
+        Attendance.Status status;
+        try {
+            status = Attendance.Status.valueOf(rawStatus.trim().toUpperCase(Locale.ROOT));
+        } catch (RuntimeException e) {
+            throw ApiException.badRequest("INVALID_ATTENDANCE_STATUS",
+                    "Trạng thái điểm danh không hợp lệ: " + rawStatus);
+        }
+        User user = classService.loadUser(userId);
+        classService.requireAttendanceRecorder(session.getSchoolClass(), userId, me);
+        Attendance attendance = attendanceRepository.findBySessionIdAndUserId(sessionId, userId)
+                .orElseGet(() -> {
+                    Attendance created = new Attendance();
+                    created.setSession(session);
+                    created.setUser(user);
+                    return created;
+                });
+        attendance.setStatus(status);
+        if (status == Attendance.Status.ABSENT || status == Attendance.Status.EXCUSED) {
+            closeAttendance(attendance, LocalDateTime.now());
+        }
+        attendanceRepository.save(attendance);
+        auditService.logById(me.userId(), "ATTENDANCE_MARKED", "Session", sessionId,
+                user.getEmail() + " → " + status);
         return toAttendanceDto(attendance);
     }
 
@@ -209,7 +289,9 @@ public class SessionService {
                         a.getUser().getRole().name().toLowerCase(Locale.ROOT),
                         a.isMicOn(),
                         a.isHandRaised(),
-                        a.isCameraOn()))
+                        a.isCameraOn(),
+                        a.getStatus().name().toLowerCase(Locale.ROOT),
+                        a.getDurationSeconds() / 60))
                 .toList();
     }
 
@@ -248,13 +330,18 @@ public class SessionService {
         if (me.isAdmin()) {
             return true;
         }
-        if (session.getSchoolClass().getTeacher().getId().equals(me.userId())) {
+        SchoolClass schoolClass = session.getSchoolClass();
+        if (schoolClass.getTeacher().getId().equals(me.userId())) {
             return true;
         }
-        if (enrollmentRepository.existsBySchoolClassIdAndStudentId(session.getSchoolClass().getId(), me.userId())) {
+        if (enrollmentRepository.existsBySchoolClassIdAndStudentId(schoolClass.getId(), me.userId())) {
             return true;
         }
-        return attendanceRepository.findBySessionIdAndUserId(session.getId(), me.userId()).isPresent();
+        if (schoolClass.getOrganization() != null
+                && organizationService.isOrgStaff(schoolClass.getOrganization().getId(), me)) {
+            return true;
+        }
+        return false;
     }
 
     private void requireAccess(ClassSession session, AppUserPrincipal me) {
@@ -263,16 +350,73 @@ public class SessionService {
         }
     }
 
+    private void ensureNoConflict(SchoolClass schoolClass, LocalDateTime startsAt, LocalDateTime endsAt,
+                                  String room, Long excludeId) {
+        Long orgId = schoolClass.getOrganization() == null ? null : schoolClass.getOrganization().getId();
+        List<ClassSession> conflicts = sessionRepository.findConflicts(
+                schoolClass.getTeacher().getId(),
+                orgId,
+                isBlank(room) ? null : room.trim(),
+                startsAt, endsAt, excludeId, ClassSession.SessionStatus.CANCELLED);
+        if (!conflicts.isEmpty()) {
+            ClassSession first = conflicts.get(0);
+            throw new ApiException(HttpStatus.CONFLICT, "SCHEDULE_CONFLICT",
+                    "Trùng lịch với buổi \"" + first.getTitle() + "\" ("
+                            + TimeFormatter.clockLabel(first.getStartsAt()) + " – "
+                            + TimeFormatter.clockLabel(first.getEndsAt())
+                            + (first.getRoom() == null ? "" : ", " + first.getRoom()) + ") — BR-02");
+        }
+    }
+
     private void requireRecordingConsents(ClassSession session) {
-        List<Long> missingStudentIds = enrollmentRepository.findBySchoolClassIdOrderByIdAsc(session.getSchoolClass().getId()).stream()
+        // Cờ của tổ chức chặn cứng trước cả kiểm tra đồng thuận từng học sinh (FR-ORG-11).
+        Organization organization = session.getSchoolClass().getOrganization();
+        if (organization != null && !organization.isAllowRecording()) {
+            throw ApiException.badRequest("RECORDING_DISABLED_BY_ORG",
+                    "Tổ chức đã tắt tính năng ghi hình (FR-ORG-11)");
+        }
+        List<Long> missingStudentIds = enrollmentRepository
+                .findBySchoolClassIdOrderByIdAsc(session.getSchoolClass().getId()).stream()
                 .map(e -> e.getStudent().getId())
-                .filter(studentId -> !consentRepository.existsByUserIdAndSessionIdAndPurposeAndGrantedTrue(
-                        studentId, session.getId(), "RECORDING"))
+                .filter(studentId -> !hasValidRecordingConsent(studentId, session.getId()))
                 .toList();
         if (!missingStudentIds.isEmpty()) {
             throw ApiException.badRequest("CONSENT_REQUIRED",
                     "Còn " + missingStudentIds.size() + " học sinh chưa đồng thuận ghi hình buổi học này (BR-10)");
         }
+    }
+
+    /**
+     * Ưu tiên theo buổi: bản ghi theo đúng buổi học (kể cả WITHDRAWN) quyết định kết quả;
+     * chưa có bản theo buổi thì consent toàn cục VALID cũng tính là đạt (BR-10).
+     */
+    private boolean hasValidRecordingConsent(long studentId, long sessionId) {
+        Optional<Consent> perSession = consentRepository
+                .findFirstByUserIdAndSessionIdAndPurposeOrderByDecidedAtDesc(studentId, sessionId, "RECORDING");
+        if (perSession.isPresent()) {
+            return perSession.get().isGranted();
+        }
+        return consentRepository.existsByUserIdAndPurposeAndGrantedTrueAndSessionIsNull(studentId, "RECORDING");
+    }
+
+    private void closeSession(ClassSession session, LocalDateTime now) {
+        session.setStatus(ClassSession.SessionStatus.ENDED);
+        session.setEndedAt(now);
+        sessionRepository.save(session);
+        attendanceRepository.findBySessionIdOrderByJoinedAtAsc(session.getId()).forEach(attendance ->
+                closeAttendance(attendance, now));
+    }
+
+    private void closeAttendance(Attendance attendance, LocalDateTime now) {
+        if (attendance.getLastJoinedAt() != null) {
+            long seconds = Math.max(0, Duration.between(attendance.getLastJoinedAt(), now).getSeconds());
+            attendance.setDurationSeconds(attendance.getDurationSeconds() + seconds);
+            attendance.setLastJoinedAt(null);
+        }
+        if (attendance.getLeftAt() == null) {
+            attendance.setLeftAt(now);
+        }
+        attendanceRepository.save(attendance);
     }
 
     private boolean isStaff(User user) {
@@ -283,6 +427,11 @@ public class SessionService {
 
     private ScheduleDto toScheduleDto(ClassSession session) {
         SchoolClass schoolClass = session.getSchoolClass();
+        String displayStatus = switch (session.getStatus()) {
+            case LIVE -> "live";
+            case CANCELLED -> "cancelled";
+            default -> null;
+        };
         return new ScheduleDto(
                 String.valueOf(session.getId()),
                 session.getTitle(),
@@ -292,7 +441,7 @@ public class SessionService {
                 session.getStartsAt().getDayOfWeek().getValue() - 1,
                 session.getRoom(),
                 schoolClass.getAccent(),
-                session.getStatus() == ClassSession.SessionStatus.LIVE ? "live" : null);
+                displayStatus);
     }
 
     private SessionDto toDto(ClassSession session) {
@@ -314,7 +463,9 @@ public class SessionService {
                 attendance.getUser().getId(),
                 attendance.isMicOn(),
                 attendance.isCameraOn(),
-                attendance.isHandRaised());
+                attendance.isHandRaised(),
+                attendance.getStatus().name().toLowerCase(Locale.ROOT),
+                attendance.getDurationSeconds());
     }
 
     private SessionMessageDto toMessageDto(ChatMessage message, AppUserPrincipal me) {

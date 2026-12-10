@@ -241,9 +241,9 @@ public class DataInitializer implements ApplicationRunner {
                     liveSession.getStartsAt().plusMinutes(1L + i), mic, hand, camera);
         }
         for (User student : students.subList(0, 24)) {
-            saveConsent(student, liveSession, true, monday.atTime(8, 0));
+            saveConsent(student, liveSession, demoOrg, true, monday.atTime(8, 0));
         }
-        saveConsent(chung, liveSession, true, monday.atTime(8, 0));
+        saveConsent(chung, liveSession, demoOrg, true, monday.atTime(8, 0));
 
         // Chat trong buổi LIVE.
         saveSessionMessage(liveSession, students.get(0), today.atTime(9, 38),
@@ -491,12 +491,16 @@ public class DataInitializer implements ApplicationRunner {
         attendanceRepository.save(attendance);
     }
 
-    private void saveConsent(User user, ClassSession session, boolean granted, LocalDateTime decidedAt) {
+    private void saveConsent(User user, ClassSession session, Organization organization,
+                             boolean granted, LocalDateTime decidedAt) {
         Consent consent = new Consent();
         consent.setUser(user);
         consent.setSession(session);
         consent.setPurpose("RECORDING");
         consent.setGranted(granted);
+        consent.setOrganization(organization);
+        consent.setGivenBy(Consent.GivenBy.SELF);
+        consent.setStatus(granted ? Consent.ConsentStatus.VALID : Consent.ConsentStatus.WITHDRAWN);
         consent.setDecidedAt(decidedAt);
         consentRepository.save(consent);
     }
