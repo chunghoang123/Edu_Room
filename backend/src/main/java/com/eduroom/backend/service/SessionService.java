@@ -48,6 +48,7 @@ public class SessionService {
     private final OrganizationService organizationService;
     private final PollService pollService;
     private final AuditService auditService;
+    private final NotificationService notificationService;
 
     public SessionService(ClassSessionRepository sessionRepository,
                           AttendanceRepository attendanceRepository,
@@ -57,7 +58,8 @@ public class SessionService {
                           ClassService classService,
                           OrganizationService organizationService,
                           PollService pollService,
-                          AuditService auditService) {
+                          AuditService auditService,
+                          NotificationService notificationService) {
         this.sessionRepository = sessionRepository;
         this.attendanceRepository = attendanceRepository;
         this.enrollmentRepository = enrollmentRepository;
@@ -67,6 +69,7 @@ public class SessionService {
         this.organizationService = organizationService;
         this.pollService = pollService;
         this.auditService = auditService;
+        this.notificationService = notificationService;
     }
 
     /** Định dạng khớp ScheduleItem của giao diện (ngày Thứ 2 = 0). */
@@ -139,6 +142,8 @@ public class SessionService {
         session.setRecording(false);
         sessionRepository.save(session);
         auditService.logById(me.userId(), "SESSION_CREATED", "Session", session.getId(), session.getTitle());
+        notificationService.notifyStudents(me, schoolClass.getOrganization(), enrolledStudents(schoolClass.getId()),
+                "SESSION_CREATED", "Buổi học mới", session.getTitle(), "Session", session.getId());
         return toDto(session);
     }
 
@@ -183,6 +188,9 @@ public class SessionService {
         session.setStatus(ClassSession.SessionStatus.CANCELLED);
         sessionRepository.save(session);
         auditService.logById(me.userId(), "SESSION_CANCELLED", "Session", session.getId(), session.getTitle());
+        notificationService.notifyStudents(me, session.getSchoolClass().getOrganization(),
+                enrolledStudents(session.getSchoolClass().getId()),
+                "SESSION_CANCELLED", "Buổi học đã hủy", session.getTitle(), "Session", session.getId());
         return toDto(session);
     }
 
@@ -366,6 +374,12 @@ public class SessionService {
                             + TimeFormatter.clockLabel(first.getEndsAt())
                             + (first.getRoom() == null ? "" : ", " + first.getRoom()) + ") — BR-02");
         }
+    }
+
+    private List<User> enrolledStudents(long classId) {
+        return enrollmentRepository.findBySchoolClassIdOrderByIdAsc(classId).stream()
+                .map(enrollment -> enrollment.getStudent())
+                .toList();
     }
 
     private void requireRecordingConsents(ClassSession session) {

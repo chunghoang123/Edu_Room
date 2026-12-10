@@ -276,6 +276,92 @@ class P0LegalFlowTest {
                 .andExpect(jsonPath("$.code").value("RECORDING_DISABLED_BY_ORG"));
     }
 
+    @Test
+    void notifications_classEvents_reachEnrolledStudents_markReadOnlyOwner() throws Exception {
+        String teacherToken = registerTeacher("p0.notif.teacher@eduroom.vn");
+        String orgId = firstOrgId(teacherToken);
+        String classId = createClass(teacherToken, orgId, "Lớp Thông Báo");
+        String studentAId = registerStudent("p0.notif.a@eduroom.vn", "2009-01-01");
+        String studentBId = registerStudent("p0.notif.b@eduroom.vn", "2009-02-02");
+        addMember(teacherToken, orgId, "p0.notif.a@eduroom.vn", "STUDENT");
+        addMember(teacherToken, orgId, "p0.notif.b@eduroom.vn", "STUDENT");
+        enroll(teacherToken, classId, studentAId);
+        enroll(teacherToken, classId, studentBId);
+        String studentAToken = login("p0.notif.a@eduroom.vn", "Student123!");
+        String studentBToken = login("p0.notif.b@eduroom.vn", "Student123!");
+
+        // Tạo buổi học -> học sinh nhận thông báo, giáo viên tạo không tự nhận
+        String sessionId = createSession(teacherToken, classId, "Buổi thông báo", 5);
+        mockMvc.perform(get("/api/notifications").header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].type").value("SESSION_CREATED"))
+                .andExpect(jsonPath("$[0].read").value(false));
+        mockMvc.perform(get("/api/notifications/unread-count")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(1));
+        mockMvc.perform(get("/api/notifications/unread-count")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(0));
+
+        // Hủy buổi học -> thêm SESSION_CANCELLED
+        mockMvc.perform(post("/api/sessions/" + sessionId + "/cancel")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/notifications/unread-count")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(jsonPath("$.count").value(2));
+
+        // Tạo bài tập -> ASSIGNMENT_CREATED; công bố điểm -> GRADES_PUBLISHED
+        String dueAt = java.time.LocalDateTime.now().plusDays(2).withNano(0).toString();
+        MvcResult assignment = mockMvc.perform(post("/api/assignments")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"classId\":" + classId + ",\"title\":\"Bài thông báo\","
+                                + "\"type\":\"Tự luận\",\"dueAt\":\"" + dueAt + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String assignmentId = extractFirst(assignment.getResponse().getContentAsString(),
+                "\"id\":\"(\\d+)\"");
+        mockMvc.perform(post("/api/assignments/" + assignmentId + "/submissions")
+                        .header("Authorization", "Bearer " + studentAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"Bài làm thông báo\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(patch("/api/assignments/" + assignmentId + "/publish")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"published\":true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/notifications/unread-count")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(jsonPath("$.count").value(4));
+        mockMvc.perform(get("/api/notifications").header("Authorization", "Bearer " + studentAToken))
+                .andExpect(jsonPath("$[0].type").value("GRADES_PUBLISHED"));
+
+        // Đánh dấu đã đọc: chỉ chủ sở hữu; người khác nhận 404
+        MvcResult mine = mockMvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String firstId = extractFirst(mine.getResponse().getContentAsString(), "\"id\":(\\d+)");
+        mockMvc.perform(patch("/api/notifications/" + firstId + "/read")
+                        .header("Authorization", "Bearer " + studentBToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(patch("/api/notifications/" + firstId + "/read")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.read").value(true));
+        mockMvc.perform(patch("/api/notifications/read-all")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").value(3));
+        mockMvc.perform(get("/api/notifications/unread-count")
+                        .header("Authorization", "Bearer " + studentAToken))
+                .andExpect(jsonPath("$.count").value(0));
+    }
+
     private static String guardianBody(String subjectUserId, boolean childAssent) {
         String subject = subjectUserId == null ? "" : "\"subjectUserId\":" + subjectUserId + ",";
         return "{" + subject + "\"purpose\":\"RECORDING\",\"granted\":true,\"givenBy\":\"GUARDIAN\","
