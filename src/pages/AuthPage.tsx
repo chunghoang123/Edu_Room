@@ -1,18 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import {
-  ArrowLeft,
-  ArrowRight,
-  CalendarDays,
-  CheckCircle2,
-  GraduationCap,
-  KeyRound,
-  Lock,
-  Mail,
-  ShieldCheck,
-  Sparkles,
-  UserRound,
-  Users,
-} from 'lucide-react'
+import { Icon } from '../components/Icon'
 import {
   ApiError,
   forgotPassword,
@@ -23,6 +10,7 @@ import {
 import type { AuthSession } from '../types'
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset'
+type RegisterRole = 'TEACHER' | 'STUDENT' | 'PARENT'
 
 /** Mốc tối đa cho ô ngày sinh (hôm nay theo ISO), tính một lần khi tải module. */
 const TODAY_ISO = new Date().toISOString().slice(0, 10)
@@ -31,12 +19,12 @@ const modeCopy: Record<Mode, { eyebrow: string; title: string; description: stri
   login: {
     eyebrow: 'Chào mừng trở lại',
     title: 'Đăng nhập EduRoom',
-    description: 'Tiếp tục không gian dạy và học của bạn.',
+    description: 'Tiếp tục không gian dạy, học và đồng hành cùng nhà trường.',
   },
   register: {
     eyebrow: 'Bắt đầu miễn phí',
     title: 'Tạo tài khoản',
-    description: 'Giáo viên tự động có không gian lớp học riêng.',
+    description: 'Hỗ trợ Giáo viên, Học sinh và Phụ huynh trong cùng hệ sinh thái số.',
   },
   forgot: {
     eyebrow: 'Khôi phục tài khoản',
@@ -66,9 +54,10 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [fullName, setFullName] = useState('')
-  const [role, setRole] = useState<'TEACHER' | 'STUDENT'>('TEACHER')
+  const [role, setRole] = useState<RegisterRole>('TEACHER')
   const [organizationName, setOrganizationName] = useState('')
   const [dateOfBirth, setDateOfBirth] = useState('')
+  const [policyAccepted, setPolicyAccepted] = useState(false)
   const [resetToken, setResetToken] = useState('')
   const [rememberMe, setRememberMe] = useState(true)
   const [devToken, setDevToken] = useState<string | null>(null)
@@ -91,6 +80,13 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
 
     if ((mode === 'register' || mode === 'reset') && password !== confirmPassword) {
       setError('Mật khẩu xác nhận không khớp.')
+      return
+    }
+
+    if (mode === 'register' && !policyAccepted) {
+      setError(
+        'Vui lòng đồng ý Điều khoản sử dụng & Chính sách bảo vệ dữ liệu cá nhân (Luật BVDLCN 91/2025/QH15 & NĐ 356/2025/NĐ-CP) trước khi tạo tài khoản.',
+      )
       return
     }
 
@@ -146,7 +142,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
       <aside className="auth-hero">
         <div className="auth-brand">
           <span className="brand-mark">
-            <GraduationCap size={23} strokeWidth={2.1} />
+            <Icon name="school" size={23}  />
           </span>
           <span>
             <strong>EduRoom</strong>
@@ -158,40 +154,40 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
           <span className="eyebrow auth-eyebrow">Lớp học số, gọn trong một nơi</span>
           <h1>Dạy tốt hơn, kết nối sâu hơn.</h1>
           <p>
-            Lịch dạy, điểm danh, bài tập và tài liệu được đồng bộ trong cùng một không gian
-            dành cho giáo viên và học sinh.
+            Lịch dạy, phòng học trực tuyến, thi đánh giá, bài tập và đồng hành phụ huynh được
+            đồng bộ trong cùng một không gian an toàn, minh bạch.
           </p>
           <ul>
-            <li><CheckCircle2 size={17} /> Điểm danh tự động khi vào phòng học trực tuyến</li>
-            <li><CheckCircle2 size={17} /> Giao bài, chấm điểm và công bố kết quả minh bạch</li>
-            <li><CheckCircle2 size={17} /> Đồng thuận ghi hình trước mỗi buổi học</li>
+            <li><Icon name="check_circle" size={17}  /> Điểm danh tự động &amp; bảng trắng cộng tác thời gian thực</li>
+            <li><Icon name="check_circle" size={17}  /> Thi trực tuyến, giao bài và công bố điểm số minh bạch</li>
+            <li><Icon name="check_circle" size={17}  /> Bảo vệ dữ liệu trẻ em theo Luật BVDLCN 91/2025/QH15</li>
           </ul>
         </div>
 
         <div className="auth-hero-stats">
           <article>
-            <strong>6</strong>
-            <span>môn học được hỗ trợ</span>
+            <strong>4</strong>
+            <span>cổng vai trò chuyên biệt</span>
           </article>
           <article>
-            <strong>12</strong>
-            <span>bảng dữ liệu MVP</span>
+            <strong>BR-10</strong>
+            <span>đồng thuận ghi hình &amp; giám hộ</span>
           </article>
           <article>
             <strong>100%</strong>
-            <span>dữ liệu lưu trên máy chủ</span>
+            <span>dữ liệu đồng bộ máy chủ</span>
           </article>
         </div>
 
         <div className="auth-hero-glow" aria-hidden="true">
-          <Sparkles size={28} />
+          <Icon name="auto_awesome" size={28}  />
         </div>
       </aside>
 
       <main className="auth-main">
         <div className="auth-card">
           <div className="auth-mobile-brand">
-            <span className="brand-mark"><GraduationCap size={20} /></span>
+            <span className="brand-mark"><Icon name="school" size={20}  /></span>
             <strong>EduRoom</strong>
           </div>
 
@@ -210,7 +206,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
                 <label className="auth-field">
                   <span>Họ và tên</span>
                   <div className="auth-input">
-                    <UserRound size={17} />
+                    <Icon name="person" size={17}  />
                     <input
                       value={fullName}
                       onChange={(event) => setFullName(event.target.value)}
@@ -224,20 +220,31 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
 
                 <div className="auth-field">
                   <span>Bạn tham gia với vai trò</span>
-                  <div className="auth-role-toggle" role="group" aria-label="Chọn vai trò">
+                  <div
+                    className="auth-role-toggle auth-role-toggle-3"
+                    role="group"
+                    aria-label="Chọn vai trò"
+                  >
                     <button
                       type="button"
                       className={role === 'TEACHER' ? 'is-active' : ''}
                       onClick={() => setRole('TEACHER')}
                     >
-                      <ShieldCheck size={17} /> Giáo viên
+                      <Icon name="verified_user" size={16}  /> Giáo viên
                     </button>
                     <button
                       type="button"
                       className={role === 'STUDENT' ? 'is-active' : ''}
                       onClick={() => setRole('STUDENT')}
                     >
-                      <Users size={17} /> Học sinh
+                      <Icon name="group" size={16}  /> Học sinh
+                    </button>
+                    <button
+                      type="button"
+                      className={role === 'PARENT' ? 'is-active' : ''}
+                      onClick={() => setRole('PARENT')}
+                    >
+                      <Icon name="handshake" size={16}  /> Phụ huynh
                     </button>
                   </div>
                 </div>
@@ -245,7 +252,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
                 <label className="auth-field">
                   <span>Ngày sinh {role === 'STUDENT' && <em>(bắt buộc với học sinh)</em>}</span>
                   <div className="auth-input">
-                    <CalendarDays size={17} />
+                    <Icon name="calendar_month" size={17}  />
                     <input
                       type="date"
                       value={dateOfBirth}
@@ -260,7 +267,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
                   <label className="auth-field">
                     <span>Tên tổ chức <em>(không bắt buộc)</em></span>
                     <div className="auth-input">
-                      <GraduationCap size={17} />
+                      <Icon name="school" size={17}  />
                       <input
                         value={organizationName}
                         onChange={(event) => setOrganizationName(event.target.value)}
@@ -277,7 +284,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
               <label className="auth-field">
                 <span>Email</span>
                 <div className="auth-input">
-                  <Mail size={17} />
+                  <Icon name="mail" size={17}  />
                   <input
                     type="email"
                     value={email}
@@ -294,7 +301,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
               <label className="auth-field">
                 <span>Mã đặt lại mật khẩu</span>
                 <div className="auth-input">
-                  <KeyRound size={17} />
+                  <Icon name="key" size={17}  />
                   <input
                     value={resetToken}
                     onChange={(event) => setResetToken(event.target.value)}
@@ -310,7 +317,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
               <label className="auth-field">
                 <span>{mode === 'reset' ? 'Mật khẩu mới' : 'Mật khẩu'}</span>
                 <div className="auth-input">
-                  <Lock size={17} />
+                  <Icon name="lock" size={17}  />
                   <input
                     type="password"
                     value={password}
@@ -329,7 +336,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
               <label className="auth-field">
                 <span>Xác nhận mật khẩu</span>
                 <div className="auth-input">
-                  <Lock size={17} />
+                  <Icon name="lock" size={17}  />
                   <input
                     type="password"
                     value={confirmPassword}
@@ -341,6 +348,22 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
                     maxLength={100}
                   />
                 </div>
+              </label>
+            )}
+
+            {mode === 'register' && (
+              <label className="auth-policy-check">
+                <input
+                  type="checkbox"
+                  checked={policyAccepted}
+                  onChange={(event) => setPolicyAccepted(event.target.checked)}
+                  required
+                />
+                <span>
+                  Tôi đồng ý với Điều khoản sử dụng &amp; Chính sách bảo vệ dữ liệu cá nhân theo{' '}
+                  <strong>Luật BVDLCN 91/2025/QH15 &amp; NĐ 356/2025/NĐ-CP</strong> (học sinh dưới
+                  16 tuổi cần xác nhận của cha/mẹ hoặc người giám hộ khi ghi hình / xử lý AI).
+                </span>
               </label>
             )}
 
@@ -370,14 +393,14 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
                     : mode === 'forgot'
                       ? 'Gửi mã đặt lại'
                       : 'Đặt lại mật khẩu'}
-              <ArrowRight size={17} />
+              <Icon name="arrow_forward" size={17}  />
             </button>
           </form>
 
           {mode === 'login' && (
             <div className="auth-demo">
               <span>Dùng nhanh tài khoản mẫu:</span>
-              <div>
+              <div className="auth-demo-grid">
                 <button
                   type="button"
                   onClick={() => {
@@ -395,6 +418,24 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
                   }}
                 >
                   Học sinh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('parent.minh@eduroom.vn')
+                    setPassword('Parent123!')
+                  }}
+                >
+                  Phụ huynh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail('admin@eduroom.vn')
+                    setPassword('Admin123!')
+                  }}
+                >
+                  Quản trị viên
                 </button>
               </div>
             </div>
@@ -415,7 +456,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthS
             )}
             {(mode === 'forgot' || mode === 'reset') && (
               <button type="button" className="auth-back" onClick={() => switchMode('login')}>
-                <ArrowLeft size={15} /> Quay lại đăng nhập
+                <Icon name="arrow_back" size={15}  /> Quay lại đăng nhập
               </button>
             )}
           </div>

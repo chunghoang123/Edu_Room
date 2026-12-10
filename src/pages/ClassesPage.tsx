@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Plus, Users, Video } from 'lucide-react'
+import { Icon } from '../components/Icon'
 import { ClassCard } from '../components/ClassCard'
-import type { ClassItem } from '../types'
+import type { AuthUser, ClassItem } from '../types'
 
 type Filter = 'all' | ClassItem['status']
 
@@ -13,19 +13,26 @@ const filters: { key: Filter; label: string }[] = [
 ]
 
 export function ClassesPage({
+  user,
   classes,
   search,
   onOpenClass,
+  onOpenClassDetail,
   onCreate,
-  onNotify,
 }: {
+  user: AuthUser
   classes: ClassItem[]
   search: string
   onOpenClass: (item: ClassItem) => void
+  onOpenClassDetail: (item: ClassItem) => void
   onCreate: () => void
-  onNotify: (message: string) => void
 }) {
   const [filter, setFilter] = useState<Filter>('all')
+
+  const isAdmin = user.role === 'ADMIN'
+  const isStudent = user.role === 'STUDENT' || user.role === 'PARENT'
+  const roleTheme = isAdmin ? 'admin' : isStudent ? 'student' : 'teacher'
+  const canCreateClass = !isStudent
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase()
@@ -43,24 +50,76 @@ export function ClassesPage({
 
   const liveCount = classes.filter((item) => item.status === 'live').length
   const studentCount = classes.reduce((total, item) => total + item.students, 0)
+  const avgProgress =
+    classes.length > 0
+      ? Math.round(classes.reduce((sum, item) => sum + item.progress, 0) / classes.length)
+      : 0
+
+  const eyebrow = isAdmin
+    ? 'Cổng Quản trị'
+    : isStudent
+      ? 'Góc học tập'
+      : 'Không gian giảng dạy'
+
+  const heading = isAdmin
+    ? 'Lớp học toàn trường'
+    : isStudent
+      ? 'Lớp học của tôi'
+      : 'Lớp đang dạy'
+
+  const description = isAdmin
+    ? 'Giám sát tất cả lớp học đang vận hành trong tổ chức.'
+    : isStudent
+      ? 'Danh sách các lớp bạn đã ghi danh, giáo viên phụ trách và tiến độ học tập.'
+      : 'Quản lý tất cả lớp đang dạy, lớp sắp tới và lớp đã kết thúc.'
 
   return (
     <div className="page classes-page">
       <div className="page-heading">
         <div>
-          <span className="eyebrow">Không gian lớp học</span>
-          <h1>Lớp học</h1>
-          <p>Quản lý tất cả lớp đang dạy, lớp sắp tới và lớp đã kết thúc.</p>
+          <span className="eyebrow">{eyebrow}</span>
+          <h1>{heading}</h1>
+          <p>{description}</p>
         </div>
-        <button type="button" className="button button-primary" onClick={onCreate}>
-          <Plus size={17} /> Tạo lớp học
-        </button>
+        {canCreateClass && (
+          <button type="button" className="button button-primary" onClick={onCreate}>
+            <Icon name="add" size={17}  /> Tạo lớp học
+          </button>
+        )}
       </div>
 
       <div className="classes-summary">
-        <div><span className="summary-icon summary-green"><Users size={18} /></span><strong>{classes.length}</strong><small>lớp học</small></div>
-        <div><span className="summary-icon summary-blue"><Users size={18} /></span><strong>{studentCount}</strong><small>lượt học sinh</small></div>
-        <div><span className="summary-icon summary-coral"><Video size={18} /></span><strong>{liveCount}</strong><small>lớp đang diễn ra</small></div>
+        <div>
+          <span className="summary-icon summary-green">
+            {isStudent ? <Icon name="menu_book" size={18}  /> : <Icon name="group" size={18}  />}
+          </span>
+          <strong>{classes.length}</strong>
+          <small>{isStudent ? 'lớp đã ghi danh' : isAdmin ? 'lớp toàn trường' : 'lớp đang dạy'}</small>
+        </div>
+        {isStudent ? (
+          <div>
+            <span className="summary-icon summary-blue">
+              <Icon name="trending_up" size={18}  />
+            </span>
+            <strong>{avgProgress}%</strong>
+            <small>tiến độ học tập TB</small>
+          </div>
+        ) : (
+          <div>
+            <span className="summary-icon summary-blue">
+              <Icon name="group" size={18}  />
+            </span>
+            <strong>{studentCount}</strong>
+            <small>lượt học sinh</small>
+          </div>
+        )}
+        <div>
+          <span className="summary-icon summary-coral">
+            <Icon name="videocam" size={18}  />
+          </span>
+          <strong>{liveCount}</strong>
+          <small>lớp đang diễn ra</small>
+        </div>
       </div>
 
       <div className="classes-toolbar">
@@ -86,16 +145,23 @@ export function ClassesPage({
             <ClassCard
               key={item.id}
               item={item}
+              roleTheme={roleTheme}
               onOpen={() => onOpenClass(item)}
-              onNotify={onNotify}
+              onOpenDetail={() => onOpenClassDetail(item)}
             />
           ))}
         </div>
       ) : (
         <div className="empty-state">
-          <div className="empty-icon"><Users size={22} /></div>
+          <div className="empty-icon">
+            <Icon name="group" size={22}  />
+          </div>
           <h3>Chưa có lớp học phù hợp</h3>
-          <p>Thử đổi bộ lọc hoặc tạo lớp học mới.</p>
+          <p>
+            {canCreateClass
+              ? 'Thử đổi bộ lọc hoặc tạo lớp học mới.'
+              : 'Thử đổi bộ lọc hoặc từ khóa tìm kiếm.'}
+          </p>
         </div>
       )}
     </div>

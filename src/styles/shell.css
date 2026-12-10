@@ -1223,6 +1223,7 @@
 }
 
 .page-heading h1 {
+  font-family: var(--font-display);
   margin-top: 5px;
   color: var(--ink);
   font-size: clamp(26px, 2.4vw, 34px);

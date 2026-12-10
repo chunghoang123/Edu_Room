@@ -1,12 +1,8 @@
-import {
-  ArrowUpRight,
-  Clock3,
-  MoreHorizontal,
-  Video,
-} from 'lucide-react'
 import { classIconLabel } from '../data'
+import { Icon } from './Icon'
+import { md3AccentFor, md3GradientFor } from './classGradient'
 import type { ClassItem } from '../types'
-import { Avatar, Badge, Progress } from './ui'
+import { Badge, Progress } from './ui'
 
 const statusText: Record<ClassItem['status'], string> = {
   live: 'Đang diễn ra',
@@ -16,16 +12,20 @@ const statusText: Record<ClassItem['status'], string> = {
 
 export function ClassCard({
   item,
+  roleTheme = 'teacher',
   onOpen,
-  onNotify,
+  onOpenDetail,
 }: {
   item: ClassItem
+  roleTheme?: 'admin' | 'teacher' | 'student'
   onOpen: () => void
-  onNotify: (message: string) => void
+  onOpenDetail?: () => void
 }) {
+  const isStudent = roleTheme === 'student'
+
   return (
-    <article className="class-card" onClick={onOpen}>
-      <div className={`class-cover pattern-${item.pattern}`} style={{ background: item.gradient }}>
+    <article className={`class-card class-card-${roleTheme}`} onClick={onOpen}>
+      <div className={`class-cover pattern-${item.pattern}`} style={{ background: md3GradientFor(`${item.id}-${item.title}`) }}>
         <div className="cover-glow" />
         <span className="class-subject-icon">{classIconLabel[item.icon]}</span>
         <div className="cover-topline">
@@ -34,15 +34,15 @@ export function ClassCard({
           </Badge>
           {item.status === 'live' && (
             <span className="cover-live-viewers">
-              <Video size={13} /> 18 đang xem
+              <Icon name="videocam" size={13}  /> {isStudent ? 'Đang học LIVE' : `${item.students} học sinh`}
             </span>
           )}
         </div>
         <div className="cover-bottomline">
           <span className="cover-schedule">
-            <Clock3 size={13} /> {item.time}
+            <Icon name="schedule" size={13}  /> {item.time}
           </span>
-          {item.todo > 0 && (
+          {!isStudent && item.todo > 0 && (
             <span className="cover-todo" title={`${item.todo} việc cần làm`}>
               {item.todo}
             </span>
@@ -58,13 +58,13 @@ export function ClassCard({
           <button
             type="button"
             className="class-menu"
-            aria-label={`Tùy chọn cho ${item.title}`}
+            aria-label={`Chi tiết lớp ${item.title}`}
             onClick={(event) => {
               event.stopPropagation()
-              onNotify('Menu lớp học sẽ được hoàn thiện ở bước tiếp theo.')
+              ;(onOpenDetail ?? onOpen)()
             }}
           >
-            <MoreHorizontal size={18} />
+            <Icon name="more_horiz" size={18}  />
           </button>
         </div>
 
@@ -74,22 +74,36 @@ export function ClassCard({
           </button>
         </h3>
         <p className="class-schedule">
-          {item.schedule} <span>•</span> {item.teacher}
+          {isStudent ? (
+            <>
+              GV: {item.teacher} <span>•</span> {item.schedule}
+            </>
+          ) : (
+            <>
+              {item.schedule} <span>•</span> {item.teacher}
+            </>
+          )}
         </p>
 
         <div className="class-progress-row">
-          <span>Tiến độ</span>
+          <span>{isStudent ? 'Tiến độ học tập' : 'Tiến độ chương trình'}</span>
           <strong>{item.progress}%</strong>
         </div>
-        <Progress value={item.progress} color={item.accent} className="class-progress" />
+        <Progress value={item.progress} color={md3AccentFor(`${item.id}-${item.title}`)} className="class-progress" />
 
         <div className="class-footer">
-          <div className="avatar-stack" aria-label={`${item.students} học sinh`}>
-            <Avatar name="Minh Anh" size="xs" />
-            <Avatar name="Bảo Long" size="xs" />
-            <Avatar name="Khánh Linh" size="xs" />
-            <span className="avatar-more">+{Math.max(item.students - 3, 0)}</span>
-          </div>
+          {isStudent ? (
+            <span className="class-student-count">
+              <Icon name="school" size={14}  /> {item.teacher}
+            </span>
+          ) : (
+            <span
+              className="class-student-count"
+              aria-label={`${item.students} trên ${item.capacity} học sinh`}
+            >
+              <Icon name="group" size={14}  /> {item.students}/{item.capacity} học sinh
+            </span>
+          )}
           <button
             type="button"
             className="class-open"
@@ -98,8 +112,14 @@ export function ClassCard({
               onOpen()
             }}
           >
-            {item.status === 'live' ? 'Vào lớp' : 'Xem lớp'}
-            <ArrowUpRight size={14} />
+            {item.status === 'live'
+              ? isStudent
+                ? 'Vào học ngay'
+                : 'Vào lớp'
+              : isStudent
+                ? 'Xem lớp học'
+                : 'Quản lý lớp'}
+            <Icon name="arrow_outward" size={14}  />
           </button>
         </div>
       </div>
