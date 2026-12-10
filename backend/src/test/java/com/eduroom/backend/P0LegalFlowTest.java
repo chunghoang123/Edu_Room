@@ -71,6 +71,77 @@ class P0LegalFlowTest {
                 .andExpect(jsonPath("$.dateOfBirth").value("2008-05-20"));
     }
 
+    @Test
+    void orgSettings_defaultsAndUpdate_onlyOrgAdmin() throws Exception {
+        MvcResult registerTeacher = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"p0.orgadmin@eduroom.vn\",\"password\":\"Teacher123!\","
+                                + "\"fullName\":\"Giáo Viên Tổ Chức\",\"role\":\"TEACHER\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.organizations[0].timezone").value("Asia/Ho_Chi_Minh"))
+                .andExpect(jsonPath("$.organizations[0].allowRecording").value(true))
+                .andExpect(jsonPath("$.organizations[0].allowAi").value(true))
+                .andExpect(jsonPath("$.organizations[0].recordingRetentionDays").value(365))
+                .andReturn();
+        String teacherBody = registerTeacher.getResponse().getContentAsString();
+        String teacherToken = extractFirst(teacherBody, "\"accessToken\":\"([^\"]+)\"");
+        String orgId = extractFirst(teacherBody, "\"organizations\":\\[\\{\"id\":(\\d+)");
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"p0.orgstudent@eduroom.vn\",\"password\":\"Student123!\","
+                                + "\"fullName\":\"Học Sinh Tổ Chức\",\"role\":\"STUDENT\","
+                                + "\"dateOfBirth\":\"2009-01-01\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/organizations/" + orgId + "/members")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"p0.orgstudent@eduroom.vn\","
+                                + "\"fullName\":\"Học Sinh Tổ Chức\",\"role\":\"STUDENT\"}"))
+                .andExpect(status().isCreated());
+        String studentToken = login("p0.orgstudent@eduroom.vn", "Student123!");
+
+        // Thành viên thường không sửa được settings tổ chức
+        mockMvc.perform(patch("/api/organizations/" + orgId + "/settings")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"allowRecording\":false}"))
+                .andExpect(status().isForbidden());
+
+        // Org-ADMIN sửa được và giá trị mới phản ánh qua GET
+        mockMvc.perform(patch("/api/organizations/" + orgId + "/settings")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"timezone\":\"Asia/Ho_Chi_Minh\",\"allowRecording\":false,"
+                                + "\"allowAi\":false,\"recordingRetentionDays\":180}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowRecording").value(false))
+                .andExpect(jsonPath("$.allowAi").value(false))
+                .andExpect(jsonPath("$.recordingRetentionDays").value(180));
+        mockMvc.perform(get("/api/organizations/" + orgId)
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowRecording").value(false));
+
+        // Validate timezone và khoảng retention
+        mockMvc.perform(patch("/api/organizations/" + orgId + "/settings")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"timezone\":\"Nowhere/Xyz\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_TIMEZONE"));
+        mockMvc.perform(patch("/api/organizations/" + orgId + "/settings")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recordingRetentionDays\":0}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/api/organizations/" + orgId + "/settings")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recordingRetentionDays\":9999}"))
+                .andExpect(status().isBadRequest());
+    }
+
     private String login(String email, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
