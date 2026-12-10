@@ -1,36 +1,46 @@
 :root {
-  --ink: #14211c;
-  --ink-2: #21332b;
-  --muted: #5f6f65;
-  --muted-2: #627266;
-  --paper: #f4f5ef;
-  --paper-deep: #eceee6;
+  /* Bảng màu EduRoom Studio từ Stitch (xem docs/stitch-reference/eduroom_design_system.md). */
+  --ink: #1a1b23;
+  --ink-2: #434655;
+  --muted: #434655;
+  --muted-2: #747686;
+  --paper: #faf8ff;
+  --paper-deep: #f3f2fe;
   --card: #ffffff;
-  --line: #e1e6de;
-  --line-strong: #d3dbd1;
-  --primary: #0e7c66;
-  --primary-dark: #095b4c;
-  --primary-soft: #e4f4ef;
-  --lime: #c9f26b;
-  --lime-dark: #9ecb3b;
-  --coral: #cf4633;
-  --coral-soft: #fff0ed;
-  --amber: #e9a53a;
-  --amber-dark: #96600f;
-  --amber-soft: #fff6e5;
-  --blue: #4c7dff;
-  --blue-soft: #edf2ff;
-  --purple: #9b6bff;
-  --purple-soft: #f5efff;
-  --shadow-sm: 0 2px 8px rgba(20, 33, 28, 0.04);
-  --shadow-md: 0 14px 34px rgba(20, 33, 28, 0.08);
+  --line: #c4c5d7;
+  --line-strong: #747686;
+  --primary: #0037b0;
+  --primary-dark: #002a87;
+  --primary-soft: #ededf9;
+  --lime: #fea619;
+  --lime-dark: #855300;
+  --coral: #ba1a1a;
+  --coral-soft: #ffdad6;
+  --amber: #f59e0b;
+  --amber-dark: #b45309;
+  --amber-soft: #fef3c7;
+  --blue: #1d4ed8;
+  --blue-soft: #ededf9;
+  --purple: #6056f0;
+  --purple-soft: #ededf9;
+  --success: #15803d;
+  --success-soft: #dcfce7;
+  --success-dark: #14532d;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --error: #ba1a1a;
+  --error-soft: #ffdad6;
+  --error-dark: #93000a;
+  --shadow-sm: 0 2px 8px rgba(26, 27, 35, 0.04);
+  --shadow-md: 0 8px 24px rgba(26, 27, 35, 0.08);
   --shadow-lg: 0 26px 70px rgba(12, 32, 25, 0.16);
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-lg: 26px;
-  --radius-xl: 34px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 28px;
   --sans: 'Be Vietnam Pro', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --mono: 'SFMono-Regular', ui-monospace, 'Cascadia Code', 'Roboto Mono', monospace;
+  --font-display: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
 
   font-family: var(--sans);
   color: var(--ink);
@@ -39,6 +49,25 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  user-select: none;
+  vertical-align: middle;
+  flex: 0 0 auto;
 }
 
 * {
