@@ -7,7 +7,10 @@ import com.eduroom.backend.domain.ClassEnrollment;
 import com.eduroom.backend.domain.ClassSession;
 import com.eduroom.backend.domain.Consent;
 import com.eduroom.backend.domain.Conversation;
+import com.eduroom.backend.domain.Course;
 import com.eduroom.backend.domain.Material;
+import com.eduroom.backend.domain.OrgMember;
+import com.eduroom.backend.domain.Organization;
 import com.eduroom.backend.domain.Poll;
 import com.eduroom.backend.domain.PollOption;
 import com.eduroom.backend.domain.PollVote;
@@ -22,7 +25,10 @@ import com.eduroom.backend.repository.ClassEnrollmentRepository;
 import com.eduroom.backend.repository.ClassSessionRepository;
 import com.eduroom.backend.repository.ConsentRepository;
 import com.eduroom.backend.repository.ConversationRepository;
+import com.eduroom.backend.repository.CourseRepository;
 import com.eduroom.backend.repository.MaterialRepository;
+import com.eduroom.backend.repository.OrgMemberRepository;
+import com.eduroom.backend.repository.OrganizationRepository;
 import com.eduroom.backend.repository.PollOptionRepository;
 import com.eduroom.backend.repository.PollRepository;
 import com.eduroom.backend.repository.PollVoteRepository;
@@ -79,6 +85,9 @@ public class DataInitializer implements ApplicationRunner {
     private final PollVoteRepository pollVoteRepository;
     private final ConsentRepository consentRepository;
     private final AuditLogRepository auditLogRepository;
+    private final OrganizationRepository organizationRepository;
+    private final OrgMemberRepository orgMemberRepository;
+    private final CourseRepository courseRepository;
     private final PasswordEncoder passwordEncoder;
 
     public DataInitializer(UserRepository userRepository,
@@ -97,6 +106,9 @@ public class DataInitializer implements ApplicationRunner {
                            PollVoteRepository pollVoteRepository,
                            ConsentRepository consentRepository,
                            AuditLogRepository auditLogRepository,
+                           OrganizationRepository organizationRepository,
+                           OrgMemberRepository orgMemberRepository,
+                           CourseRepository courseRepository,
                            PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.classRepository = classRepository;
@@ -114,6 +126,9 @@ public class DataInitializer implements ApplicationRunner {
         this.pollVoteRepository = pollVoteRepository;
         this.consentRepository = consentRepository;
         this.auditLogRepository = auditLogRepository;
+        this.organizationRepository = organizationRepository;
+        this.orgMemberRepository = orgMemberRepository;
+        this.courseRepository = courseRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -121,6 +136,8 @@ public class DataInitializer implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         if (userRepository.count() > 0) {
+            // Nâng cấp dữ liệu dev cũ: bổ sung tổ chức mặc định và gán thành viên/lớp.
+            ensureDefaultOrganization();
             return;
         }
         LocalDateTime now = LocalDateTime.now();
@@ -150,22 +167,41 @@ public class DataInitializer implements ApplicationRunner {
                     "Student123!", studentNames[i], User.Role.STUDENT));
         }
 
-        SchoolClass math = saveClass("Toán 10 – Hàm số & Đồ thị", "Toán học", "Lớp 10A1", chung,
+        Organization demoOrg = new Organization("EduRoom Demo", "eduroom-demo",
+                Organization.Type.SCHOOL, "Tổ chức mẫu dùng cho môi trường phát triển và kiểm thử.");
+        organizationRepository.save(demoOrg);
+        saveOrgMember(demoOrg, admin, OrgMember.Role.ADMIN);
+        for (User teacher : List.of(chung, maiAnh, thuHa, minhQuan, lanPhuong, ducHuy)) {
+            saveOrgMember(demoOrg, teacher, OrgMember.Role.TEACHER);
+        }
+        saveOrgMember(demoOrg, parentMinh, OrgMember.Role.PARENT);
+        for (User student : students) {
+            saveOrgMember(demoOrg, student, OrgMember.Role.STUDENT);
+        }
+
+        Course mathCourse = saveCourse(demoOrg, "Toán học", "Toán 10 – Hàm số & Đồ thị", "Lớp 10A1");
+        Course physicsCourse = saveCourse(demoOrg, "Vật lý", "Vật lý 11 – Điện trường", "Lớp 11B2");
+        Course englishCourse = saveCourse(demoOrg, "Tiếng Anh", "Tiếng Anh 10 – Writing", "Lớp 10A1");
+        Course literatureCourse = saveCourse(demoOrg, "Ngữ văn", "Ngữ văn 11 – Truyện ngắn", "Lớp 11B2");
+        Course chemistryCourse = saveCourse(demoOrg, "Hóa học", "Hóa học 10 – Liên kết", "Lớp 10A1");
+        Course historyCourse = saveCourse(demoOrg, "Lịch sử", "Lịch sử 11 – Việt Nam", "Lớp 11B2");
+
+        SchoolClass math = saveClass(demoOrg, mathCourse, "Toán 10 – Hàm số & Đồ thị", "Toán học", "Lớp 10A1", chung,
                 "Thứ 2, 4, 6", "08:30 – 09:45", 30, 68, SchoolClass.ClassStatus.LIVE, 12, 1, "math",
                 "linear-gradient(135deg, #0b5e50 0%, #0e8a72 48%, #b8e86a 100%)", "#0e7c66");
-        SchoolClass physics = saveClass("Vật lý 11 – Điện trường", "Vật lý", "Lớp 11B2", maiAnh,
+        SchoolClass physics = saveClass(demoOrg, physicsCourse, "Vật lý 11 – Điện trường", "Vật lý", "Lớp 11B2", maiAnh,
                 "Thứ 3, 5", "10:15 – 11:30", 32, 42, SchoolClass.ClassStatus.UPCOMING, 5, 2, "physics",
                 "linear-gradient(135deg, #25324a 0%, #4b6a9b 55%, #b4c5ff 100%)", "#4c7dff");
-        SchoolClass english = saveClass("Tiếng Anh 10 – Writing", "Tiếng Anh", "Lớp 10A1", thuHa,
+        SchoolClass english = saveClass(demoOrg, englishCourse, "Tiếng Anh 10 – Writing", "Tiếng Anh", "Lớp 10A1", thuHa,
                 "Thứ 2, 6", "14:00 – 15:15", 30, 81, SchoolClass.ClassStatus.UPCOMING, 3, 3, "english",
                 "linear-gradient(135deg, #4c1d95 0%, #c026d3 55%, #f9a8d4 100%)", "#c026d3");
-        SchoolClass literature = saveClass("Ngữ văn 11 – Truyện ngắn", "Ngữ văn", "Lớp 11B2", minhQuan,
+        SchoolClass literature = saveClass(demoOrg, literatureCourse, "Ngữ văn 11 – Truyện ngắn", "Ngữ văn", "Lớp 11B2", minhQuan,
                 "Thứ 4", "15:45 – 17:00", 32, 55, SchoolClass.ClassStatus.UPCOMING, 0, 4, "literature",
                 "linear-gradient(135deg, #7c2d12 0%, #d97706 52%, #fde68a 100%)", "#d97706");
-        SchoolClass chemistry = saveClass("Hóa học 10 – Liên kết", "Hóa học", "Lớp 10A1", lanPhuong,
+        SchoolClass chemistry = saveClass(demoOrg, chemistryCourse, "Hóa học 10 – Liên kết", "Hóa học", "Lớp 10A1", lanPhuong,
                 "Thứ 5", "08:30 – 09:45", 30, 34, SchoolClass.ClassStatus.UPCOMING, 7, 5, "chemistry",
                 "linear-gradient(135deg, #064e3b 0%, #0d9488 55%, #99f6e4 100%)", "#0d9488");
-        SchoolClass history = saveClass("Lịch sử 11 – Việt Nam", "Lịch sử", "Lớp 11B2", ducHuy,
+        SchoolClass history = saveClass(demoOrg, historyCourse, "Lịch sử 11 – Việt Nam", "Lịch sử", "Lớp 11B2", ducHuy,
                 "Thứ 6", "10:15 – 11:30", 32, 90, SchoolClass.ClassStatus.DONE, 0, 6, "history",
                 "linear-gradient(135deg, #172554 0%, #2563eb 55%, #bfdbfe 100%)", "#2563eb");
 
@@ -316,14 +352,96 @@ public class DataInitializer implements ApplicationRunner {
     }
 
     private User saveUser(String email, String rawPassword, String fullName, User.Role role) {
-        return userRepository.save(new User(email, passwordEncoder.encode(rawPassword), fullName, role));
+        User user = new User(email, passwordEncoder.encode(rawPassword), fullName, role);
+        // Ngày sinh mẫu cố định theo vai trò: học sinh 17 tuổi ở 2026 (trên ngưỡng 16 để đồng thuận ghi hình mẫu hợp lệ).
+        user.setDateOfBirth(switch (role) {
+            case STUDENT -> java.time.LocalDate.of(2009, 6, 15);
+            case TEACHER, ASSISTANT -> java.time.LocalDate.of(1990, 1, 15);
+            case PARENT -> java.time.LocalDate.of(1980, 1, 15);
+            case ADMIN -> java.time.LocalDate.of(1985, 1, 15);
+        });
+        return userRepository.save(user);
     }
 
-    private SchoolClass saveClass(String title, String subject, String grade, User teacher,
-                                  String schedule, String time, int capacity, int progress,
-                                  SchoolClass.ClassStatus status, int todoCount, int pattern, String icon,
-                                  String gradient, String accent) {
+    /**
+     * Bổ sung tổ chức mặc định cho database dev đã có dữ liệu từ phiên bản trước,
+     * đồng thời backfill các cột mới (org_id, max_score, trạng thái điểm danh).
+     */
+    private void ensureDefaultOrganization() {
+        Organization organization = organizationRepository.findBySlug("eduroom-demo")
+                .orElseGet(() -> organizationRepository.save(new Organization(
+                        "EduRoom Demo", "eduroom-demo", Organization.Type.SCHOOL,
+                        "Tổ chức mặc định được bổ sung tự động cho dữ liệu cũ.")));
+
+        for (User user : userRepository.findAll()) {
+            if (user.isDeleted()) {
+                continue;
+            }
+            OrgMember.Role role = switch (user.getRole()) {
+                case ADMIN -> OrgMember.Role.ADMIN;
+                case TEACHER -> OrgMember.Role.TEACHER;
+                case ASSISTANT -> OrgMember.Role.ASSISTANT;
+                case STUDENT -> OrgMember.Role.STUDENT;
+                case PARENT -> OrgMember.Role.PARENT;
+            };
+            saveOrgMember(organization, user, role);
+        }
+
+        Course defaultCourse = courseRepository
+                .findByOrganizationIdAndDeletedAtIsNullOrderByNameAsc(organization.getId()).stream()
+                .findFirst()
+                .orElseGet(() -> saveCourse(organization, "Toán học", "Toán 10 – Hàm số & Đồ thị", "Lớp 10A1"));
+
+        for (SchoolClass schoolClass : classRepository.findByDeletedAtIsNullOrderByIdAsc()) {
+            boolean changed = false;
+            if (schoolClass.getOrganization() == null) {
+                schoolClass.setOrganization(organization);
+                changed = true;
+            }
+            if (schoolClass.getCourse() == null) {
+                schoolClass.setCourse(defaultCourse);
+                changed = true;
+            }
+            if (changed) {
+                classRepository.save(schoolClass);
+            }
+        }
+
+        for (Assignment assignment : assignmentRepository.findByDeletedAtIsNullOrderByDueAtAsc()) {
+            if (assignment.getMaxScore() <= 0) {
+                assignment.setMaxScore(10);
+                assignmentRepository.save(assignment);
+            }
+        }
+
+        for (Attendance attendance : attendanceRepository.findAll()) {
+            if (attendance.getStatus() == null) {
+                attendance.setStatus(Attendance.Status.PRESENT);
+                attendanceRepository.save(attendance);
+            }
+        }
+    }
+
+    private void saveOrgMember(Organization organization, User user, OrgMember.Role role) {
+        if (!orgMemberRepository.existsByOrganizationIdAndUserIdAndDeletedAtIsNull(
+                organization.getId(), user.getId())) {
+            orgMemberRepository.save(new OrgMember(organization, user, role, OrgMember.Status.ACTIVE));
+        }
+    }
+
+    private Course saveCourse(Organization organization, String subject, String name, String grade) {
+        Course course = new Course(organization, subject, name, grade);
+        course.setDescription("Khóa học mẫu " + name);
+        return courseRepository.save(course);
+    }
+
+    private SchoolClass saveClass(Organization organization, Course course, String title, String subject,
+                                  String grade, User teacher, String schedule, String time, int capacity,
+                                  int progress, SchoolClass.ClassStatus status, int todoCount, int pattern,
+                                  String icon, String gradient, String accent) {
         SchoolClass entity = new SchoolClass();
+        entity.setOrganization(organization);
+        entity.setCourse(course);
         entity.setTitle(title);
         entity.setSubject(subject);
         entity.setGrade(grade);
@@ -368,6 +486,8 @@ public class DataInitializer implements ApplicationRunner {
         attendance.setMicOn(mic);
         attendance.setHandRaised(hand);
         attendance.setCameraOn(camera);
+        attendance.setStatus(Attendance.Status.PRESENT);
+        attendance.setDurationSeconds(45 * 60);
         attendanceRepository.save(attendance);
     }
 

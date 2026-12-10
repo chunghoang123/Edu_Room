@@ -6,6 +6,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
+import java.time.Period;
 
 /** Người dùng hệ thống với phân quyền theo vai trò (RBAC trong SRS). */
 @Entity
@@ -31,6 +33,11 @@ public class User extends BaseEntity {
 
     @Column(nullable = false)
     private boolean enabled = true;
+
+    // Ngày sinh để xác định nhóm tuổi/phụ thuộc đồng thuận của người giám hộ (FR-ORG-12).
+    // Null = chưa rõ tuổi (ví dụ thành viên được mời trước khi bổ sung); xử lý null nằm ở ConsentService.
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
 
     public User() {
     }
@@ -80,5 +87,27 @@ public class User extends BaseEntity {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public LocalDate getDateOfBirth() {
+        return dateOfBirth;
+    }
+
+    public void setDateOfBirth(LocalDate dateOfBirth) {
+        this.dateOfBirth = dateOfBirth;
+    }
+
+    /** Số tuổi tròn tính tại mốc cho trước; null khi chưa có ngày sinh. */
+    public Integer ageYearsAt(LocalDate onDate) {
+        if (dateOfBirth == null || onDate == null) {
+            return null;
+        }
+        return Period.between(dateOfBirth, onDate).getYears();
+    }
+
+    /** Dưới 16 tuổi theo mốc mặc định của Luật 91/2025; false khi chưa rõ tuổi (xử lý null ở tầng service). */
+    public boolean isUnder16() {
+        Integer age = ageYearsAt(LocalDate.now());
+        return age != null && age < 16;
     }
 }

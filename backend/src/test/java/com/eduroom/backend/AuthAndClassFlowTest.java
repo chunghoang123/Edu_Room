@@ -30,6 +30,7 @@ class AuthAndClassFlowTest {
     @Test
     void teacherFlow_login_listClasses_createAssignment_studentSubmits_teacherGrades() throws Exception {
         String teacherToken = login("chung@eduroom.vn", "Teacher123!");
+        String adminToken = login("admin@eduroom.vn", "Admin123!");
 
         // Chưa đăng nhập → 401
         mockMvc.perform(get("/api/classes"))
@@ -46,7 +47,7 @@ class AuthAndClassFlowTest {
 
         // Đăng ký học sinh mới (vai trò bị ép về STUDENT) rồi ghi danh vào lớp Toán
         String registerBody = """
-                {"email":"test.student@eduroom.vn","password":"Student123!","fullName":"Học Sinh Kiểm Thử"}
+                {"email":"test.student@eduroom.vn","password":"Student123!","fullName":"Học Sinh Kiểm Thử","dateOfBirth":"2009-01-01"}
                 """;
         MvcResult registerResult = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON).content(registerBody))
@@ -63,6 +64,18 @@ class AuthAndClassFlowTest {
                         .content("{\"title\":\"Lớp trái phép\",\"subject\":\"Toán học\",\"grade\":\"Lớp 10A9\",\"time\":\"09:00 – 10:00\"}"))
                 .andExpect(status().isForbidden());
 
+        // Quản trị viên tổ chức mời học sinh vào tổ chức mẫu trước khi ghi danh (FR-ORG-03)
+        MvcResult adminOrgResult = mockMvc.perform(get("/api/organizations/mine")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminOrgId = extractFirst(adminOrgResult.getResponse().getContentAsString(), "\"id\":(\\d+)");
+        mockMvc.perform(post("/api/organizations/" + adminOrgId + "/members")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"test.student@eduroom.vn\",\"fullName\":\"Học Sinh Kiểm Thử\",\"role\":\"STUDENT\"}"))
+                .andExpect(status().isCreated());
+
         // Giáo viên ghi danh học sinh vào lớp Toán
         mockMvc.perform(post("/api/classes/" + mathClassId + "/enrollments")
                         .header("Authorization", "Bearer " + teacherToken)
@@ -70,6 +83,24 @@ class AuthAndClassFlowTest {
                         .content("{\"studentId\":" + studentId + "}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.email").value("test.student@eduroom.vn"));
+
+        // Học sinh chưa thuộc tổ chức thì không được ghi danh vào lớp (tenant check BR-09)
+        String registerOtherBody = """
+                {"email":"test.student2@eduroom.vn","password":"Student123!","fullName":"Học Sinh Hai","dateOfBirth":"2009-02-02"}
+                """;
+        MvcResult registerOtherResult = mockMvc.perform(post("/api/auth/register")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerOtherBody))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String otherStudentId = extractFirst(registerOtherResult.getResponse().getContentAsString(), "\"id\":(\\d+)");
+        mockMvc.perform(post("/api/classes/" + mathClassId + "/enrollments")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"studentId\":" + otherStudentId + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("NOT_ORG_MEMBER"));
 
         // Giáo viên tạo bài tập mới với hạn nộp tương lai
         String dueAt = java.time.LocalDateTime.now().plusDays(2).toString();

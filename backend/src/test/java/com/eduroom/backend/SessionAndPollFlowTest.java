@@ -81,8 +81,8 @@ class SessionAndPollFlowTest {
                 .andExpect(status().isOk())
                 .andReturn();
         String mathClassId = extractFirst(classResult.getResponse().getContentAsString(), "\"id\":\"(\\d+)\"");
-        String startsAt = java.time.LocalDateTime.now().plusDays(1).withHour(8).withMinute(30).withSecond(0).withNano(0).toString();
-        String endsAt = java.time.LocalDateTime.now().plusDays(1).withHour(9).withMinute(45).withSecond(0).withNano(0).toString();
+        String startsAt = java.time.LocalDateTime.now().plusDays(1).withHour(14).withMinute(0).withSecond(0).withNano(0).toString();
+        String endsAt = java.time.LocalDateTime.now().plusDays(1).withHour(15).withMinute(0).withSecond(0).withNano(0).toString();
         MvcResult sessionResult = mockMvc.perform(post("/api/sessions")
                         .header("Authorization", "Bearer " + teacherToken)
                         .contentType(MediaType.APPLICATION_JSON)
