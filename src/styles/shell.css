@@ -544,6 +544,112 @@
   border-radius: 50%;
 }
 
+/* Chuông thông báo in-app (FR-ACA-11): badge số chưa đọc + panel danh sách ở Topbar. */
+.topbar-notification-wrap {
+  position: relative;
+}
+
+.notification-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  background: var(--coral);
+  border: 2px solid #fff;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.notification-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  width: min(360px, calc(100vw - 32px));
+  max-height: 420px;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: 10px;
+}
+
+.notification-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 6px 10px;
+}
+
+.notification-panel-head strong {
+  font-size: 14px;
+}
+
+.notification-panel-head button {
+  color: var(--primary);
+  background: transparent;
+  border: 0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notification-empty {
+  margin: 0;
+  padding: 12px 6px 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.notification-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.notification-item:hover {
+  background: var(--paper);
+}
+
+.notification-item.is-unread {
+  background: var(--primary-soft);
+}
+
+.notification-item-title {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.notification-item-body {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.notification-item-time {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
 .topbar-profile {
   display: flex;
   align-items: center;
@@ -1207,4 +1313,290 @@
 @keyframes livePulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(70, 117, 15, 0.3); }
   50% { box-shadow: 0 0 0 4px rgba(70, 117, 15, 0); }
+}
+
+/* ------------------------------------------------------------------
+   Account & Consent Modal
+------------------------------------------------------------------- */
+
+.account-modal {
+  max-width: 540px;
+}
+
+.account-section {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+
+.account-section:first-of-type {
+  margin-top: 6px;
+}
+
+.account-section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-section-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-section-head strong {
+  display: block;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.account-section-head p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.account-section-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  background: rgba(14, 124, 102, 0.1);
+  color: var(--teal);
+}
+
+.account-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.consent-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  padding: 2px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgba(18, 36, 30, 0.18);
+  transition: background 0.2s ease;
+}
+
+.consent-switch span {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.2s ease;
+}
+
+.consent-switch.is-on {
+  background: var(--teal);
+}
+
+.consent-switch.is-on span {
+  transform: translateX(20px);
+}
+
+.consent-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button-danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+.button-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+/* ------------------------------------------------------------------
+   Role-based Themes (data-role="admin" | "teacher" | "student")
+------------------------------------------------------------------- */
+
+.role-space-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--primary-soft);
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+/* ADMIN — Indigo / Slate executive theme */
+.app-shell[data-role='admin'] {
+  --primary: #4f46e5;
+  --primary-dark: #3730a3;
+  --primary-soft: #eef2ff;
+  --paper: #f4f5fb;
+  --paper-deep: #e9ecf7;
+}
+
+.app-shell[data-role='admin'] .sidebar {
+  background:
+    radial-gradient(circle at 18% -4%, rgba(129, 140, 248, 0.24), transparent 34%),
+    radial-gradient(circle at 90% 28%, rgba(79, 70, 229, 0.28), transparent 44%),
+    linear-gradient(180deg, #1e1b4b 0%, #0f172a 100%);
+}
+
+.app-shell[data-role='admin'] .brand-mark {
+  background: #818cf8;
+  color: #0f172a;
+  box-shadow: 0 10px 24px rgba(129, 140, 248, 0.28);
+}
+
+.app-shell[data-role='admin'] .nav-item.is-active {
+  background: rgba(129, 140, 248, 0.2);
+  color: #ffffff;
+}
+
+.app-shell[data-role='admin'] .nav-item.is-active em {
+  background: #818cf8;
+  color: #0f172a;
+}
+
+.app-shell[data-role='admin'] .role-space-badge {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+/* TEACHER — Teaching Blue theme */
+.app-shell[data-role='teacher'] {
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+  --primary-soft: #eff6ff;
+  --paper: #f3f6fc;
+  --paper-deep: #e6eef9;
+}
+
+.app-shell[data-role='teacher'] .sidebar {
+  background:
+    radial-gradient(circle at 18% -4%, rgba(96, 165, 250, 0.22), transparent 34%),
+    radial-gradient(circle at 90% 28%, rgba(37, 99, 235, 0.26), transparent 44%),
+    linear-gradient(180deg, #172554 0%, #0f172a 100%);
+}
+
+.app-shell[data-role='teacher'] .brand-mark {
+  background: #60a5fa;
+  color: #0f172a;
+  box-shadow: 0 10px 24px rgba(96, 165, 250, 0.26);
+}
+
+.app-shell[data-role='teacher'] .sidebar-create {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 12px 24px rgba(37, 99, 235, 0.34);
+}
+
+.app-shell[data-role='teacher'] .sidebar-create:hover {
+  background: #1d4ed8;
+}
+
+.app-shell[data-role='teacher'] .nav-item.is-active {
+  background: rgba(96, 165, 250, 0.2);
+  color: #ffffff;
+}
+
+.app-shell[data-role='teacher'] .nav-item.is-active em {
+  background: #60a5fa;
+  color: #0f172a;
+}
+
+.app-shell[data-role='teacher'] .role-space-badge {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+/* STUDENT — Fresh Emerald learning theme */
+.app-shell[data-role='student'] {
+  --primary: #059669;
+  --primary-dark: #047857;
+  --primary-soft: #ecfdf5;
+  --paper: #f2f9f6;
+  --paper-deep: #e2f2eb;
+}
+
+.app-shell[data-role='student'] .sidebar {
+  background:
+    radial-gradient(circle at 18% -4%, rgba(110, 231, 183, 0.22), transparent 34%),
+    radial-gradient(circle at 90% 28%, rgba(5, 150, 105, 0.3), transparent 44%),
+    linear-gradient(180deg, #064e3b 0%, #022c22 100%);
+}
+
+.app-shell[data-role='student'] .brand-mark {
+  background: #6ee7b7;
+  color: #022c22;
+  box-shadow: 0 10px 24px rgba(110, 231, 183, 0.24);
+}
+
+.app-shell[data-role='student'] .nav-item.is-active {
+  background: rgba(110, 231, 183, 0.2);
+  color: #ffffff;
+}
+
+.app-shell[data-role='student'] .nav-item.is-active em {
+  background: #6ee7b7;
+  color: #022c22;
+}
+
+.app-shell[data-role='student'] .role-space-badge {
+  background: #d1fae5;
+  color: #047857;
+}
+
+/* Sidebar Role-Specific Cards */
+.sidebar-org-status {
+  margin: 14px 0 6px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.sidebar-org-status-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.sidebar-org-status-head em {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(129, 140, 248, 0.26);
+  color: #c7d2fe;
+}
+
+.sidebar-org-status-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.student-progress-foot {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.65);
 }
