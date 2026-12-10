@@ -3,6 +3,7 @@ import type {
   AdminMember,
   AdminMemberCreated,
   AdminMemberStatus,
+  AdminUpdateUserInput,
   Assignment,
   AssignmentSubmission,
   AttendanceStatus,
@@ -17,26 +18,59 @@ import type {
   ConsentItem,
   CreateAssignmentInput,
   CreateClassInput,
+  CreateConversationInput,
   CreateCourseInput,
+  CreateExamInput,
   CreateMaterialInput,
   CreateMemberInput,
+  CreateOrganizationInput,
+  CreateParentLinkInput,
   CreatePollInput,
+  CreateQuestionInput,
   CreateSessionInput,
+  CreateSubjectInput,
   CreateTodoInput,
   EnrollStudentInput,
+  ExamAnswerInput,
+  ExamAttemptItem,
+  ExamItem,
+  ExamStatus,
+  FileType,
+  GradeExamAttemptInput,
+  GradeReportDto,
   LibraryFile,
   NotificationItem,
   OrganizationItem,
+  ParentLinkItem,
+  ParentLinkStatus,
+  PaymentItem,
+  PlanItem,
   PollItem,
+  QuestionItem,
+  QuestionType,
+  RecordingItem,
+  RtcConfigDto,
+  SaveWhiteboardInput,
   ScheduleItem,
   SessionAttendance,
   SessionItem,
   SessionParticipant,
   SessionState,
   StudentAttendanceReport,
+  SubjectItem,
   SubmitConsentInput,
+  SubscriptionStatusDto,
   TodoItem,
+  UpdateAssignmentInput,
   UpdateClassInput,
+  UpdateExamInput,
+  UpdateOrganizationSettingsInput,
+  UpdateProfileInput,
+  UpdateQuestionInput,
+  UpdateSessionInput,
+  UpdateSubjectInput,
+  UploadedFileDto,
+  WhiteboardStateDto,
 } from '../types'
 
 /**
@@ -102,6 +136,10 @@ function activeStorage(): Storage {
 let accessToken: string | null = getStorageValue(ACCESS_KEY)
 let refreshToken: string | null = getStorageValue(REFRESH_KEY)
 let refreshPromise: Promise<boolean> | null = null
+
+export function getAccessToken(): string | null {
+  return accessToken
+}
 
 function readSession(): AuthSession | null {
   try {
@@ -214,9 +252,17 @@ async function refreshAccessToken(): Promise<boolean> {
   return refreshPromise
 }
 
+function normalizeApiPath(path: string): string {
+  if (path.startsWith('/api/')) {
+    return path.slice(4)
+  }
+  return path.startsWith('/') ? path : `/${path}`
+}
+
 async function request<T>(path: string, init?: RequestInit, allowRetry = true): Promise<T> {
   const headers = new Headers(init?.headers)
-  if (init?.body != null && !headers.has('Content-Type')) {
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData
+  if (init?.body != null && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
   const sentToken = accessToken
@@ -226,7 +272,7 @@ async function request<T>(path: string, init?: RequestInit, allowRetry = true): 
 
   let response: Response
   try {
-    response = await fetch(`${BASE_URL}${path}`, { ...init, headers })
+    response = await fetch(`${BASE_URL}${normalizeApiPath(path)}`, { ...init, headers })
   } catch {
     throw new ApiError(
       0,
@@ -259,6 +305,22 @@ async function request<T>(path: string, init?: RequestInit, allowRetry = true): 
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+async function requestFormData<T>(
+  path: string,
+  buildForm: () => FormData,
+  method = 'POST',
+  allowRetry = true,
+): Promise<T> {
+  return request<T>(
+    path,
+    {
+      method,
+      body: buildForm(),
+    },
+    allowRetry,
+  )
+}
+
 function buildDateQuery(from?: string, to?: string): string {
   const params = new URLSearchParams()
   if (from) params.set('from', from)
@@ -268,7 +330,104 @@ function buildDateQuery(from?: string, to?: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Xác thực & Tổ chức
+// Helpers lưu trữ tệp nhị phân (Binary Storage & Authenticated Media URLs)
+// ---------------------------------------------------------------------------
+
+/**
+ * Tạo URL tải/xem tệp hoặc luồng video có đính kèm `?token=` / `&token=` để dùng
+ * trực tiếp trong `<img src>`, `<video src>`, `<iframe src>` hoặc mở tab mới.
+ */
+export function buildAuthenticatedFileUrl(pathOrUrl: string): string {
+  if (!pathOrUrl) return ''
+  if (pathOrUrl.startsWith('blob:') || pathOrUrl.startsWith('data:')) {
+    return pathOrUrl
+  }
+  let resolved: string
+  if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+    resolved = pathOrUrl
+  } else if (pathOrUrl.startsWith('/api/')) {
+    resolved =
+      BASE_URL === '/api'
+        ? pathOrUrl
+        : `${BASE_URL.replace(/\/$/, '')}${pathOrUrl.slice(4)}`
+  } else if (pathOrUrl.startsWith('/')) {
+    resolved = `${BASE_URL.replace(/\/$/, '')}${pathOrUrl}`
+  } else {
+    resolved = `${BASE_URL.replace(/\/$/, '')}/files/download?key=${encodeURIComponent(pathOrUrl)}`
+  }
+
+  if (!accessToken || /[?&]token=/.test(resolved)) {
+    return resolved
+  }
+  const separator = resolved.includes('?') ? '&' : '?'
+  return `${resolved}${separator}token=${encodeURIComponent(accessToken)}`
+}
+
+export function uploadMultipartFile(file: File, folder?: string): Promise<UploadedFileDto> {
+  return requestFormData<UploadedFileDto>('/files/upload', () => {
+    const form = new FormData()
+    form.append('file', file)
+    if (folder) {
+      form.append('folder', folder)
+    }
+    return form
+  })
+}
+
+export async function downloadAuthenticatedBlob(
+  path: string,
+  filename: string,
+  allowRetry = true,
+): Promise<void> {
+  const headers = new Headers()
+  const sentToken = accessToken
+  if (sentToken) {
+    headers.set('Authorization', `Bearer ${sentToken}`)
+  }
+
+  const targetUrl =
+    path.startsWith('http://') || path.startsWith('https://')
+      ? path
+      : `${BASE_URL}${normalizeApiPath(path)}`
+
+  let response: Response
+  try {
+    response = await fetch(targetUrl, { method: 'GET', headers })
+  } catch {
+    throw new ApiError(
+      0,
+      'NETWORK_ERROR',
+      'Không kết nối được tới máy chủ để tải tệp.',
+    )
+  }
+
+  if (response.status === 401 && allowRetry && refreshToken) {
+    const refreshed = await refreshAccessToken()
+    if (refreshed) {
+      return downloadAuthenticatedBlob(path, filename, false)
+    }
+  }
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  const blob = await response.blob()
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    const anchor = document.createElement('a')
+    anchor.href = objectUrl
+    anchor.download = filename
+    document.body.appendChild(anchor)
+    anchor.click()
+    document.body.removeChild(anchor)
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Xác thực, Hồ sơ cá nhân & Quản trị người dùng
 // ---------------------------------------------------------------------------
 
 export async function login(
@@ -288,7 +447,7 @@ export async function register(
     email: string
     password: string
     fullName: string
-    role: 'TEACHER' | 'STUDENT'
+    role: 'TEACHER' | 'STUDENT' | 'PARENT'
     organizationName?: string
     /** Ngày sinh yyyy-mm-dd; bắt buộc với STUDENT ở backend (FR-ORG-12). */
     dateOfBirth?: string
@@ -308,19 +467,179 @@ export async function fetchMe(): Promise<AuthUser> {
   return user
 }
 
-export async function updateMyDateOfBirth(dateOfBirth: string): Promise<AuthUser> {
+export async function updateMyProfile(payload: UpdateProfileInput): Promise<AuthUser> {
   const user = await request<AuthUser>('/auth/me', {
     method: 'PATCH',
-    body: JSON.stringify({ dateOfBirth }),
+    body: JSON.stringify({
+      fullName: payload.fullName?.trim() || undefined,
+      dateOfBirth: payload.dateOfBirth || undefined,
+      phone: payload.phone !== undefined ? payload.phone : undefined,
+      bio: payload.bio !== undefined ? payload.bio : undefined,
+      avatarKey: payload.avatarKey !== undefined ? payload.avatarKey : undefined,
+    }),
   })
   updateStoredSession({ user })
   return user
+}
+
+export async function updateMyDateOfBirth(dateOfBirth: string): Promise<AuthUser> {
+  return updateMyProfile({ dateOfBirth })
+}
+
+export function fetchAdminUsers(): Promise<AuthUser[]> {
+  return request<AuthUser[]>('/admin/users')
+}
+
+export function updateAdminUser(
+  id: number,
+  payload: AdminUpdateUserInput,
+): Promise<AuthUser> {
+  return request<AuthUser>(`/admin/users/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
 }
 
 export async function fetchMyOrganizations(): Promise<OrganizationItem[]> {
   const organizations = await request<OrganizationItem[]>('/organizations/mine')
   updateStoredSession({ organizations })
   return organizations
+}
+
+export async function createOrganization(
+  payload: CreateOrganizationInput,
+): Promise<OrganizationItem> {
+  const created = await request<OrganizationItem>('/organizations', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: payload.name.trim(),
+      type: payload.type ?? 'SCHOOL',
+      description: payload.description?.trim() || null,
+    }),
+  })
+  const current = readSession()
+  if (current) {
+    const exists = current.organizations.some((org) => org.id === created.id)
+    updateStoredSession({
+      organizations: exists
+        ? current.organizations.map((org) => (org.id === created.id ? created : org))
+        : [...current.organizations, created],
+    })
+  }
+  return created
+}
+
+export async function updateOrganizationSettings(
+  orgId: number,
+  payload: UpdateOrganizationSettingsInput,
+): Promise<OrganizationItem> {
+  const updated = await request<OrganizationItem>(`/organizations/${orgId}/settings`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  const current = readSession()
+  if (current) {
+    updateStoredSession({
+      organizations: current.organizations.map((org) =>
+        org.id === updated.id ? updated : org,
+      ),
+    })
+  }
+  return updated
+}
+
+export function fetchSubjects(orgId: number): Promise<SubjectItem[]> {
+  return request<SubjectItem[]>(`/organizations/${orgId}/subjects`)
+}
+
+export function createSubject(
+  orgId: number,
+  payload: CreateSubjectInput,
+): Promise<SubjectItem> {
+  return request<SubjectItem>(`/organizations/${orgId}/subjects`, {
+    method: 'POST',
+    body: JSON.stringify({
+      code: payload.code?.trim() || undefined,
+      name: payload.name.trim(),
+      gradeLevel: payload.gradeLevel?.trim() || payload.grade?.trim() || null,
+      grade: payload.grade?.trim() || payload.gradeLevel?.trim() || null,
+      description: payload.description?.trim() || null,
+      active: payload.active ?? true,
+    }),
+  })
+}
+
+export async function updateSubject(
+  subjectId: number,
+  payload: UpdateSubjectInput,
+): Promise<SubjectItem> {
+  const body = JSON.stringify(payload)
+  try {
+    return await request<SubjectItem>(`/subjects/${subjectId}`, {
+      method: 'PATCH',
+      body,
+    })
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 405)) {
+      return request<SubjectItem>(`/organizations/subjects/${subjectId}`, {
+        method: 'PATCH',
+        body,
+      })
+    }
+    throw error
+  }
+}
+
+export async function deleteSubject(subjectId: number): Promise<void> {
+  try {
+    await request<void>(`/subjects/${subjectId}`, { method: 'DELETE' })
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 405)) {
+      await request<void>(`/organizations/subjects/${subjectId}`, { method: 'DELETE' })
+      return
+    }
+    throw error
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Liên kết Phụ huynh – Học sinh (Parent Links - FR-ORG-08)
+// ---------------------------------------------------------------------------
+
+export function fetchMyParentLinks(): Promise<ParentLinkItem[]> {
+  return request<ParentLinkItem[]>('/parent-links/mine')
+}
+
+export function createParentLink(
+  payload: CreateParentLinkInput,
+): Promise<ParentLinkItem> {
+  return request<ParentLinkItem>('/parent-links', {
+    method: 'POST',
+    body: JSON.stringify({
+      studentEmail: payload.studentEmail?.trim() || undefined,
+      studentId: payload.studentId ?? undefined,
+      parentEmail: payload.parentEmail?.trim() || undefined,
+      parentId: payload.parentId ?? undefined,
+      relation: payload.relation?.trim() || 'PHỤ HUYNH',
+      organizationId: payload.organizationId ?? undefined,
+    }),
+  })
+}
+
+export function updateParentLinkStatus(
+  id: number,
+  status: ParentLinkStatus,
+): Promise<ParentLinkItem> {
+  return request<ParentLinkItem>(`/parent-links/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
+}
+
+export function fetchOrgParentLinks(orgId: number): Promise<ParentLinkItem[]> {
+  return request<ParentLinkItem[]>(
+    `/parent-links?organizationId=${encodeURIComponent(String(orgId))}`,
+  )
 }
 
 export async function logout(): Promise<void> {
@@ -463,7 +782,7 @@ export function deleteTodo(id: string | number): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Lịch dạy & Buổi học trực tuyến (Sessions)
+// Lịch dạy, Buổi học trực tuyến, Bảng trắng & Bản ghi hình
 // ---------------------------------------------------------------------------
 
 export function fetchWeekSchedule(date?: string): Promise<ScheduleItem[]> {
@@ -488,11 +807,41 @@ export function createSession(input: CreateSessionInput): Promise<SessionItem> {
   })
 }
 
+export function updateSession(
+  id: string | number,
+  payload: UpdateSessionInput,
+): Promise<SessionItem> {
+  return request<SessionItem>(`/sessions/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      ...payload,
+      title: payload.title?.trim() || undefined,
+      room: payload.room === null ? null : payload.room?.trim() || undefined,
+    }),
+  })
+}
+
+export function deleteSession(id: string | number): Promise<void> {
+  return request<void>(`/sessions/${id}`, {
+    method: 'DELETE',
+  })
+}
+
 export function startSession(
   sessionId: string | number,
   recording = false,
 ): Promise<SessionItem> {
   return request<SessionItem>(`/sessions/${sessionId}/start`, {
+    method: 'POST',
+    body: JSON.stringify({ recording }),
+  })
+}
+
+export function toggleSessionRecording(
+  id: string | number,
+  recording: boolean,
+): Promise<SessionItem> {
+  return request<SessionItem>(`/sessions/${id}/recording`, {
     method: 'POST',
     body: JSON.stringify({ recording }),
   })
@@ -524,6 +873,87 @@ export function leaveSession(sessionId: string | number): Promise<SessionAttenda
 
 export function fetchSessionState(sessionId: string | number): Promise<SessionState> {
   return request<SessionState>(`/sessions/${sessionId}/state`)
+}
+
+export function fetchSessionRtcConfig(id: string | number): Promise<RtcConfigDto> {
+  return request<RtcConfigDto>(`/sessions/${id}/rtc-config`)
+}
+
+export function fetchWhiteboardState(
+  sessionId: string | number,
+): Promise<WhiteboardStateDto> {
+  return request<WhiteboardStateDto>(`/sessions/${sessionId}/whiteboard`)
+}
+
+export function saveWhiteboardState(
+  sessionId: string | number,
+  payload: SaveWhiteboardInput,
+): Promise<WhiteboardStateDto> {
+  return request<WhiteboardStateDto>(`/sessions/${sessionId}/whiteboard`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function saveWhiteboardSnapshot(
+  sessionId: string | number,
+  file: File | Blob,
+): Promise<WhiteboardStateDto> {
+  return requestFormData<WhiteboardStateDto>(
+    `/sessions/${sessionId}/whiteboard/snapshot`,
+    () => {
+      const form = new FormData()
+      const fileObj =
+        file instanceof File
+          ? file
+          : new File([file], `whiteboard-${sessionId}.png`, {
+              type: file.type || 'image/png',
+            })
+      form.append('file', fileObj)
+      return form
+    },
+  )
+}
+
+export function fetchRecordings(params?: {
+  classId?: string | number
+  sessionId?: string | number
+  organizationId?: number
+}): Promise<RecordingItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.classId != null) qs.set('classId', String(params.classId))
+  if (params?.sessionId != null) qs.set('sessionId', String(params.sessionId))
+  if (params?.organizationId != null) qs.set('organizationId', String(params.organizationId))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return request<RecordingItem[]>(`/recordings${suffix}`)
+}
+
+export function uploadSessionRecording(
+  sessionId: string | number,
+  file: File | Blob,
+  meta?: { title?: string; durationSeconds?: number; fileName?: string },
+): Promise<RecordingItem> {
+  return requestFormData<RecordingItem>(`/sessions/${sessionId}/recordings`, () => {
+    const form = new FormData()
+    const fileObj =
+      file instanceof File
+        ? file
+        : new File([file], meta?.fileName ?? `session-${sessionId}.webm`, {
+            type: file.type || 'video/webm',
+          })
+    form.append('file', fileObj)
+    if (meta?.title) form.append('title', meta.title)
+    if (meta?.durationSeconds != null) {
+      form.append('durationSeconds', String(Math.max(0, Math.round(meta.durationSeconds))))
+    }
+    return form
+  })
+}
+
+export function deleteRecording(id: string | number): Promise<void> {
+  return request<void>(`/recordings/${id}`, {
+    method: 'DELETE',
+  })
 }
 
 export function fetchSessionAttendances(
@@ -580,6 +1010,7 @@ export function createPoll(
     body: JSON.stringify({
       question: input.question.trim(),
       options: input.options.map((opt) => opt.trim()).filter(Boolean),
+      correctOptionIndex: input.correctOptionIndex ?? undefined,
     }),
   })
 }
@@ -598,7 +1029,7 @@ export function closePoll(pollId: number): Promise<PollItem> {
 }
 
 // ---------------------------------------------------------------------------
-// Đồng thuận ghi hình (Consents - BR-10)
+// Đồng thuận ghi hình & xử lý dữ liệu (Consents - FR-ORG-10 / BR-10)
 // ---------------------------------------------------------------------------
 
 export function fetchMyConsents(): Promise<ConsentItem[]> {
@@ -612,7 +1043,6 @@ export function submitConsent(input: SubmitConsentInput): Promise<ConsentItem> {
       sessionId: input.sessionId ?? null,
       purpose: input.purpose ?? 'RECORDING',
       granted: input.granted,
-      // Các trường undefined sẽ bị JSON.stringify bỏ qua.
       subjectUserId: input.subjectUserId,
       givenBy: input.givenBy,
       guardianName: input.guardianName,
@@ -666,7 +1096,25 @@ export function createAssignment(input: CreateAssignmentInput): Promise<Assignme
       description: input.description?.trim() || undefined,
       dueAt: input.dueAt,
       maxScore: input.maxScore ?? 10,
+      attachmentKey: input.attachmentKey ?? undefined,
+      attachmentName: input.attachmentName ?? undefined,
     }),
+  })
+}
+
+export function updateAssignment(
+  id: string | number,
+  payload: UpdateAssignmentInput,
+): Promise<Assignment> {
+  return request<Assignment>(`/assignments/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteAssignment(id: string | number): Promise<void> {
+  return request<void>(`/assignments/${id}`, {
+    method: 'DELETE',
   })
 }
 
@@ -684,6 +1132,24 @@ export function submitAssignment(
     method: 'POST',
     body: JSON.stringify({ content }),
   })
+}
+
+export function uploadSubmissionFile(
+  assignmentId: string | number,
+  file: File,
+  content = '',
+): Promise<AssignmentSubmission> {
+  return requestFormData<AssignmentSubmission>(
+    `/assignments/${assignmentId}/submissions/upload`,
+    () => {
+      const form = new FormData()
+      form.append('file', file)
+      if (content !== undefined) {
+        form.append('content', content)
+      }
+      return form
+    },
+  )
 }
 
 export function gradeSubmission(
@@ -724,7 +1190,38 @@ export function createMaterial(input: CreateMaterialInput): Promise<LibraryFile>
       sizeBytes: input.sizeBytes ?? 0,
       classId: input.classId ?? undefined,
       color: input.color ?? undefined,
+      storageKey: input.storageKey ?? undefined,
+      contentType: input.contentType ?? undefined,
+      folderPath: input.folderPath ?? undefined,
     }),
+  })
+}
+
+export function uploadMaterialFile(
+  file: File,
+  meta?: {
+    name?: string
+    type?: FileType
+    classId?: number | string | null
+    folderPath?: string
+    color?: string
+    organizationId?: number | null
+  },
+): Promise<LibraryFile> {
+  return requestFormData<LibraryFile>('/materials/upload', () => {
+    const form = new FormData()
+    form.append('file', file)
+    if (meta?.name) form.append('name', meta.name.trim())
+    if (meta?.type) form.append('type', meta.type)
+    if (meta?.classId != null && meta.classId !== '') {
+      form.append('classId', String(meta.classId))
+    }
+    if (meta?.folderPath) form.append('folderPath', meta.folderPath)
+    if (meta?.color) form.append('color', meta.color)
+    if (meta?.organizationId != null) {
+      form.append('organizationId', String(meta.organizationId))
+    }
+    return form
   })
 }
 
@@ -742,6 +1239,27 @@ export function fetchThreads(): Promise<ChatThread[]> {
   return request<ChatThread[]>('/conversations')
 }
 
+export function createConversation(payload: CreateConversationInput): Promise<ChatThread> {
+  return request<ChatThread>('/conversations', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: payload.name?.trim() || undefined,
+      participantEmail: payload.participantEmail?.trim() || undefined,
+      participantId: payload.participantId ?? undefined,
+      participantIds: payload.participantIds ?? undefined,
+      classId: payload.classId ?? undefined,
+      group: payload.group ?? undefined,
+      initialMessage: payload.initialMessage?.trim() || undefined,
+    }),
+  })
+}
+
+export function markConversationRead(id: string | number): Promise<ChatThread | void> {
+  return request<ChatThread | void>(`/conversations/${id}/read`, {
+    method: 'PATCH',
+  })
+}
+
 export function fetchMessages(threadId: string): Promise<ChatMessage[]> {
   return request<ChatMessage[]>(`/conversations/${threadId}/messages`)
 }
@@ -754,7 +1272,7 @@ export function sendThreadMessage(threadId: string, body: string): Promise<ChatM
 }
 
 // ---------------------------------------------------------------------------
-// Báo cáo điểm danh (Reports)
+// Báo cáo điểm danh, Bảng điểm & Xuất CSV (Reports & Audit Export)
 // ---------------------------------------------------------------------------
 
 export function fetchClassAttendanceReport(
@@ -777,8 +1295,259 @@ export function fetchStudentAttendanceReport(
   )
 }
 
+export function exportClassAttendanceCsv(
+  classId: string | number,
+  from?: string,
+  to?: string,
+): Promise<void> {
+  return downloadAuthenticatedBlob(
+    `/reports/attendance/classes/${classId}/export${buildDateQuery(from, to)}`,
+    `diem-danh-lop-${classId}.csv`,
+  )
+}
+
+export function fetchClassGradeReport(
+  classId: string | number,
+): Promise<GradeReportDto> {
+  return request<GradeReportDto>(`/reports/grades/classes/${classId}`)
+}
+
+export function exportClassGradesCsv(classId: string | number): Promise<void> {
+  return downloadAuthenticatedBlob(
+    `/reports/grades/classes/${classId}/export`,
+    `bang-diem-lop-${classId}.csv`,
+  )
+}
+
+export function exportAuditLogsCsv(): Promise<void> {
+  return downloadAuthenticatedBlob('/audit-logs/export', 'nhat-ky-kiem-toan.csv')
+}
+
 // ---------------------------------------------------------------------------
-// Quản trị (chỉ vai trò ADMIN ở frontend; backend vẫn kiểm tra quyền ở API)
+// Thi trực tuyến & Ngân hàng câu hỏi (Online Exams - FR-LMS-05..09)
+// ---------------------------------------------------------------------------
+
+function normalizeQuestion(raw: QuestionItem): QuestionItem {
+  const text = raw.content ?? raw.prompt ?? ''
+  return {
+    ...raw,
+    content: text,
+    prompt: raw.prompt ?? text,
+  }
+}
+
+export async function fetchQuestions(params?: {
+  classId?: number | string
+  organizationId?: number
+  subject?: string
+  type?: QuestionType
+}): Promise<QuestionItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.classId != null && params.classId !== '') qs.set('classId', String(params.classId))
+  if (params?.organizationId != null) qs.set('organizationId', String(params.organizationId))
+  if (params?.subject) qs.set('subject', params.subject)
+  if (params?.type) qs.set('type', params.type)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const items = await request<QuestionItem[]>(`/questions${suffix}`)
+  return items.map(normalizeQuestion)
+}
+
+export async function createQuestion(payload: CreateQuestionInput): Promise<QuestionItem> {
+  const text = (payload.content ?? payload.prompt ?? '').trim()
+  const created = await request<QuestionItem>('/questions', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      content: text,
+      prompt: text,
+      points: payload.points ?? 1,
+    }),
+  })
+  return normalizeQuestion(created)
+}
+
+export async function updateQuestion(
+  id: number,
+  payload: UpdateQuestionInput,
+): Promise<QuestionItem> {
+  const text =
+    payload.content !== undefined || payload.prompt !== undefined
+      ? (payload.content ?? payload.prompt ?? '').trim()
+      : undefined
+  const updated = await request<QuestionItem>(`/questions/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      ...payload,
+      ...(text !== undefined ? { content: text, prompt: text } : {}),
+    }),
+  })
+  return normalizeQuestion(updated)
+}
+
+export function deleteQuestion(id: number): Promise<void> {
+  return request<void>(`/questions/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+export function fetchExams(params?: {
+  classId?: number | string
+  organizationId?: number
+}): Promise<ExamItem[]> {
+  const qs = new URLSearchParams()
+  if (params?.classId != null && params.classId !== '') qs.set('classId', String(params.classId))
+  if (params?.organizationId != null) qs.set('organizationId', String(params.organizationId))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return request<ExamItem[]>(`/exams${suffix}`)
+}
+
+export function fetchExamDetail(examId: number | string): Promise<ExamItem> {
+  return request<ExamItem>(`/exams/${examId}`)
+}
+
+export function createExam(payload: CreateExamInput): Promise<ExamItem> {
+  return request<ExamItem>('/exams', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...payload,
+      title: payload.title.trim(),
+      description: payload.description?.trim() || null,
+    }),
+  })
+}
+
+export function updateExam(
+  examId: number | string,
+  payload: UpdateExamInput,
+): Promise<ExamItem> {
+  return request<ExamItem>(`/exams/${examId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateExamStatus(
+  examId: number | string,
+  status: ExamStatus,
+): Promise<ExamItem> {
+  return request<ExamItem>(`/exams/${examId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
+}
+
+export function deleteExam(examId: number | string): Promise<void> {
+  return request<void>(`/exams/${examId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function startExamAttempt(examId: number | string): Promise<ExamAttemptItem> {
+  return request<ExamAttemptItem>(`/exams/${examId}/attempts`, {
+    method: 'POST',
+  })
+}
+
+export function saveExamAnswers(
+  attemptId: number | string,
+  answers: ExamAnswerInput[],
+): Promise<ExamAttemptItem> {
+  return request<ExamAttemptItem>(`/exam-attempts/${attemptId}/answers`, {
+    method: 'PUT',
+    body: JSON.stringify({ answers }),
+  })
+}
+
+export function submitExamAttempt(
+  attemptId: number | string,
+  answers?: ExamAnswerInput[],
+): Promise<ExamAttemptItem> {
+  return request<ExamAttemptItem>(`/exam-attempts/${attemptId}/submit`, {
+    method: 'POST',
+    body: answers ? JSON.stringify({ answers }) : undefined,
+  })
+}
+
+export function fetchExamAttempts(examId: number | string): Promise<ExamAttemptItem[]> {
+  return request<ExamAttemptItem[]>(`/exams/${examId}/attempts`)
+}
+
+export function fetchExamAttemptDetail(
+  attemptId: number | string,
+): Promise<ExamAttemptItem> {
+  return request<ExamAttemptItem>(`/exam-attempts/${attemptId}`)
+}
+
+export function gradeExamAttempt(
+  attemptId: number | string,
+  payload: GradeExamAttemptInput,
+): Promise<ExamAttemptItem> {
+  return request<ExamAttemptItem>(`/exam-attempts/${attemptId}/grade`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Gói dịch vụ, Thuê bao & Thanh toán (Billing - FR-BIL-01..03)
+// ---------------------------------------------------------------------------
+
+export function fetchPlans(): Promise<PlanItem[]> {
+  return request<PlanItem[]>('/plans')
+}
+
+export function fetchOrgSubscription(orgId: number): Promise<SubscriptionStatusDto> {
+  return request<SubscriptionStatusDto>(`/organizations/${orgId}/subscription`)
+}
+
+export function checkoutSubscription(
+  orgId: number,
+  payload: {
+    planCode: string
+    billingCycle?: 'MONTHLY' | 'YEARLY' | string
+    provider?: string
+  },
+): Promise<PaymentItem> {
+  return request<PaymentItem>(`/organizations/${orgId}/subscription/checkout`, {
+    method: 'POST',
+    body: JSON.stringify({
+      planCode: payload.planCode,
+      billingCycle: payload.billingCycle ?? 'MONTHLY',
+      provider: payload.provider ?? 'SANDBOX',
+    }),
+  })
+}
+
+export function confirmSandboxPayment(
+  paymentId: number,
+  success = true,
+): Promise<PaymentItem> {
+  return request<PaymentItem>(`/payments/${paymentId}/sandbox-confirm`, {
+    method: 'POST',
+    body: JSON.stringify({ success }),
+  })
+}
+
+export function adminActivateSubscription(
+  orgId: number,
+  payload: { planCode: string; durationMonths?: number; expiresAt?: string },
+): Promise<SubscriptionStatusDto> {
+  return request<SubscriptionStatusDto>(`/organizations/${orgId}/subscription/activate`, {
+    method: 'POST',
+    body: JSON.stringify({
+      planCode: payload.planCode,
+      durationMonths: payload.durationMonths ?? 12,
+      expiresAt: payload.expiresAt ?? undefined,
+    }),
+  })
+}
+
+export function fetchOrgPayments(orgId: number): Promise<PaymentItem[]> {
+  return request<PaymentItem[]>(`/organizations/${orgId}/payments`)
+}
+
+// ---------------------------------------------------------------------------
+// Quản trị tổ chức (chỉ vai trò ADMIN ở frontend; backend kiểm tra quyền ở API)
 // ---------------------------------------------------------------------------
 
 export function fetchOrganizationMembers(organizationId: number): Promise<AdminMember[]> {
@@ -826,6 +1595,8 @@ export function createOrganizationCourse(
     body: JSON.stringify({
       name: input.name.trim(),
       subject: input.subject.trim(),
+      subjectId: input.subjectId ?? undefined,
+      code: input.code?.trim() || undefined,
       grade: input.grade.trim() || null,
       description: input.description.trim() || null,
     }),
