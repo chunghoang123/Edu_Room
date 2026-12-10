@@ -8,7 +8,9 @@ cờ ghi hình/AI của tổ chức) cùng thông báo trong ứng dụng.
 
 ## Công nghệ
 
-- **Frontend:** React 19 + TypeScript, Vite, CSS thuần với design tokens, `lucide-react`.
+- **Frontend:** React 19 + TypeScript, Vite, CSS thuần với design tokens theo hệ EduRoom Studio (Stitch,
+  xem `docs/stitch-reference/`): palette MD3 cobalt/marigold, font Plus Jakarta Sans/Be Vietnam Pro/JetBrains Mono,
+  icon Material Symbols Outlined.
 - **Backend:** Java 21 + Spring Boot 4.2, Spring Security + JWT (access/refresh token),
   Spring Data JPA, H2 cho dev và PostgreSQL cho prod.
 - **Kiểm thử:** JUnit 5 + MockMvc trên H2 in-memory.
