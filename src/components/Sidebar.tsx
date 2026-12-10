@@ -1,61 +1,79 @@
 import type { LucideIcon } from 'lucide-react'
 import {
+  Award,
+  Building2,
   CalendarDays,
-  ChevronRight,
   CircleHelp,
   ClipboardCheck,
+  FileCheck2,
   FolderOpen,
   GraduationCap,
   HardDrive,
   Home,
+  LayoutDashboard,
+  LogOut,
   MessageSquare,
   Plus,
   Settings,
+  ShieldCheck,
   Sparkles,
   Users,
   X,
 } from 'lucide-react'
-import type { Page } from '../types'
+import { buildAuthenticatedFileUrl } from '../api/client'
+import type { AuthUser, Page, UserRole } from '../types'
 import { Avatar, Progress } from './ui'
 
 type NavItem = {
   page: Page
   label: string
   icon: LucideIcon
-  badge?: string
 }
 
-const spaceItems: NavItem[] = [
-  { page: 'dashboard', label: 'Tổng quan', icon: Home },
-  { page: 'schedule', label: 'Lịch dạy', icon: CalendarDays },
-  { page: 'classes', label: 'Lớp học', icon: Users },
-  { page: 'assignments', label: 'Bài tập', icon: ClipboardCheck },
-]
-
-const resourceItems: NavItem[] = [
-  { page: 'library', label: 'Kho tài liệu', icon: FolderOpen },
-  { page: 'messages', label: 'Tin nhắn', icon: MessageSquare },
-]
+const roleLabels: Record<UserRole, string> = {
+  ADMIN: 'Quản trị viên',
+  TEACHER: 'Giáo viên',
+  ASSISTANT: 'Trợ giảng',
+  STUDENT: 'Học sinh',
+  PARENT: 'Phụ huynh',
+}
 
 export function Sidebar({
   page,
   open,
+  user,
+  organizationName,
   classCount,
+  fileCount,
   assignmentCount,
   messageUnread,
+  avgProgress,
+  weekCompleted,
+  weekTotal,
   onNavigate,
   onCreate,
-  onNotify,
+  onOpenAccount,
+  onOpenHelp,
+  onLogout,
   onClose,
 }: {
   page: Page
   open: boolean
+  user: AuthUser
+  organizationName: string
   classCount: number
+  fileCount: number
   assignmentCount: number
   messageUnread: number
+  avgProgress: number
+  weekCompleted: number
+  weekTotal: number
   onNavigate: (page: Page) => void
   onCreate: () => void
-  onNotify: (message: string) => void
+  onOpenAccount: () => void
+  onOpenHelp: () => void
+  onNotify?: (message: string) => void
+  onLogout: () => void
   onClose: () => void
 }) {
   const navigate = (next: Page) => {
@@ -63,10 +81,90 @@ export function Sidebar({
     onClose()
   }
 
+  const isAdmin = user.role === 'ADMIN'
+  const isParent = user.role === 'PARENT'
+  const isStudent = user.role === 'STUDENT' || isParent
+  const isTeacher = !isAdmin && !isStudent
+  const roleLabel = roleLabels[user.role] ?? 'Thành viên'
+
+  const brandSubtitle = isAdmin
+    ? 'Cổng Quản trị'
+    : isParent
+      ? 'Cổng Phụ huynh'
+      : isStudent
+        ? 'Góc học tập'
+        : 'Không gian giảng dạy'
+
+  const primaryGroupLabel = isAdmin
+    ? 'Điều hành tổ chức'
+    : isParent
+      ? 'Theo dõi học tập'
+      : isStudent
+        ? 'Học tập'
+        : 'Giảng dạy'
+
+  const primaryItems: NavItem[] = isAdmin
+    ? [
+        { page: 'admin', label: 'Tổng quan quản trị', icon: ShieldCheck },
+        { page: 'dashboard', label: 'Giám sát nhanh', icon: LayoutDashboard },
+        { page: 'classes', label: 'Lớp học toàn trường', icon: Users },
+        { page: 'schedule', label: 'Lịch toàn trường', icon: CalendarDays },
+        { page: 'assignments', label: 'Bài tập toàn trường', icon: ClipboardCheck },
+        { page: 'exams', label: 'Thi trực tuyến', icon: FileCheck2 },
+      ]
+    : isStudent
+      ? [
+          { page: 'dashboard', label: isParent ? 'Tổng quan của con' : 'Góc học tập', icon: Home },
+          { page: 'schedule', label: 'Thời khóa biểu', icon: CalendarDays },
+          { page: 'classes', label: isParent ? 'Lớp học của con' : 'Lớp của tôi', icon: Users },
+          {
+            page: 'assignments',
+            label: isParent ? 'Bài tập & Điểm số' : 'Bài tập của tôi',
+            icon: ClipboardCheck,
+          },
+          { page: 'exams', label: 'Thi trực tuyến', icon: FileCheck2 },
+        ]
+      : [
+          { page: 'dashboard', label: 'Tổng quan dạy học', icon: Home },
+          { page: 'schedule', label: 'Lịch dạy', icon: CalendarDays },
+          { page: 'classes', label: 'Lớp đang dạy', icon: Users },
+          { page: 'assignments', label: 'Bài tập & Chấm điểm', icon: ClipboardCheck },
+          { page: 'exams', label: 'Thi trực tuyến', icon: FileCheck2 },
+        ]
+
+  const secondaryGroupLabel = isAdmin
+    ? 'Học liệu & Liên lạc'
+    : isStudent
+      ? 'Tài liệu & Trao đổi'
+      : 'Tài nguyên'
+
+  const resourceItems: NavItem[] = [
+    {
+      page: 'library',
+      label: isAdmin ? 'Kho học liệu' : isStudent ? 'Tài liệu học tập' : 'Kho giảng dạy',
+      icon: FolderOpen,
+    },
+    { page: 'messages', label: 'Tin nhắn', icon: MessageSquare },
+  ]
+
+  const workspaceInitials = organizationName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase()
+
+  const avatarSrc =
+    user.avatarUrl || user.avatarKey
+      ? buildAuthenticatedFileUrl(user.avatarUrl || user.avatarKey || '')
+      : ''
+
   const badgeFor = (target: Page) => {
-    if (target === 'classes') return String(classCount)
-    if (target === 'assignments') return String(assignmentCount)
-    if (target === 'messages') return String(messageUnread)
+    if (target === 'classes') return classCount > 0 ? String(classCount) : undefined
+    if (target === 'assignments') return assignmentCount > 0 ? String(assignmentCount) : undefined
+    if (target === 'messages') return messageUnread > 0 ? String(messageUnread) : undefined
+    if (target === 'admin') return 'Admin'
     return undefined
   }
 
@@ -79,13 +177,22 @@ export function Sidebar({
       />
       <aside className={`sidebar ${open ? 'is-open' : ''}`}>
         <div className="sidebar-top">
-          <button type="button" className="brand" onClick={() => navigate('dashboard')} aria-label="EduRoom - Tổng quan">
+          <button
+            type="button"
+            className="brand"
+            onClick={() => navigate(isAdmin ? 'admin' : 'dashboard')}
+            aria-label={`EduRoom - ${brandSubtitle}`}
+          >
             <span className="brand-mark">
-              <GraduationCap size={21} strokeWidth={2.1} />
+              {isAdmin ? (
+                <ShieldCheck size={21} strokeWidth={2.1} />
+              ) : (
+                <GraduationCap size={21} strokeWidth={2.1} />
+              )}
             </span>
             <span className="brand-copy">
               <strong>EduRoom</strong>
-              <small>Learning workspace</small>
+              <small>{brandSubtitle}</small>
             </span>
           </button>
           <button type="button" className="sidebar-close" onClick={onClose} aria-label="Đóng menu">
@@ -94,23 +201,52 @@ export function Sidebar({
         </div>
 
         <div className="workspace-pill">
-          <span className="workspace-avatar">TH</span>
+          <span className="workspace-avatar">{workspaceInitials || 'ER'}</span>
           <span>
-            <small>Không gian của</small>
-            <strong>Trường THPT Nguyễn Du</strong>
+            <small>
+              {isAdmin
+                ? 'T? ch?c ?ang qu?n tr?'
+                : isStudent
+                  ? 'Tr??ng / Trung t?m'
+                  : 'Kh?ng gian c?a'}
+            </small>
+            <strong>{organizationName}</strong>
           </span>
-          <ChevronRight size={15} />
         </div>
 
-        <button type="button" className="sidebar-create" onClick={onCreate}>
-          <Plus size={17} />
-          <span>Tạo lớp học mới</span>
-        </button>
+        {isTeacher && (
+          <button
+            type="button"
+            className="sidebar-create"
+            onClick={() => {
+              onCreate()
+              onClose()
+            }}
+          >
+            <Plus size={17} />
+            <span>Tạo lớp học mới</span>
+          </button>
+        )}
+
+        {isAdmin && (
+          <div className="sidebar-org-status">
+            <div className="sidebar-org-status-head">
+              <Building2 size={15} />
+              <span>Trạng thái tổ chức</span>
+              <em>Hoạt động</em>
+            </div>
+            <div className="sidebar-org-status-meta">
+              <span>{classCount} lớp học</span>
+              <span>•</span>
+              <span>{fileCount} học liệu</span>
+            </div>
+          </div>
+        )}
 
         <nav className="sidebar-nav" aria-label="Điều hướng chính">
           <div className="nav-group">
-            <span className="nav-label">Không gian</span>
-            {spaceItems.map((item) => (
+            <span className="nav-label">{primaryGroupLabel}</span>
+            {primaryItems.map((item) => (
               <button
                 type="button"
                 key={item.page}
@@ -125,7 +261,7 @@ export function Sidebar({
           </div>
 
           <div className="nav-group">
-            <span className="nav-label">Thư viện</span>
+            <span className="nav-label">{secondaryGroupLabel}</span>
             {resourceItems.map((item) => (
               <button
                 type="button"
@@ -142,11 +278,25 @@ export function Sidebar({
 
           <div className="nav-group">
             <span className="nav-label">Hệ thống</span>
-            <button type="button" className="nav-item" onClick={() => onNotify('Trang Cài đặt sẽ được hoàn thiện ở bước tiếp theo.')}>
+            <button
+              type="button"
+              className="nav-item"
+              onClick={() => {
+                onOpenAccount()
+                onClose()
+              }}
+            >
               <Settings size={18} strokeWidth={1.9} />
-              <span>Cài đặt</span>
+              <span>Tài khoản &amp; Bảo mật</span>
             </button>
-            <button type="button" className="nav-item" onClick={() => onNotify('Trung tâm trợ giúp đang được chuẩn bị.')}>
+            <button
+              type="button"
+              className="nav-item"
+              onClick={() => {
+                onOpenHelp()
+                onClose()
+              }}
+            >
               <CircleHelp size={18} strokeWidth={1.9} />
               <span>Trợ giúp</span>
             </button>
@@ -154,31 +304,79 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="storage-card">
-            <div className="storage-card-head">
-              <span className="storage-icon">
-                <HardDrive size={16} />
-              </span>
-              <span>
-                <small>Dung lượng lớp học</small>
-                <strong>3.2 / 10 GB</strong>
-              </span>
-              <Sparkles size={16} className="storage-spark" />
+          {isStudent ? (
+            <div className="storage-card student-progress-card">
+              <div className="storage-card-head">
+                <span className="storage-icon">
+                  <Award size={16} />
+                </span>
+                <span>
+                  <small>Tiến độ học tập</small>
+                  <strong>{avgProgress}% hoàn thành</strong>
+                </span>
+                <Sparkles size={16} className="storage-spark" />
+              </div>
+              <Progress value={avgProgress} color="#6ee7b7" />
+              <div className="student-progress-foot">
+                <span>Tuần này: {weekCompleted}/{weekTotal} buổi</span>
+              </div>
             </div>
-            <Progress value={32} color="#c9f26b" />
-            <button type="button" className="storage-upgrade" onClick={() => onNotify('Gói lưu trữ sẽ được nâng cấp khi nối thanh toán.')}>
-              <Plus size={14} /> Nâng cấp gói
-            </button>
-          </div>
+          ) : isTeacher ? (
+            <div className="storage-card">
+              <div className="storage-card-head">
+                <span className="storage-icon">
+                  <HardDrive size={16} />
+                </span>
+                <span>
+                  <small>Kho tài liệu giảng dạy</small>
+                  <strong>{fileCount} tài liệu</strong>
+                </span>
+                <Sparkles size={16} className="storage-spark" />
+              </div>
+              <Progress value={Math.min(fileCount * 8, 100)} color="#93c5fd" />
+            </div>
+          ) : (
+            <div className="storage-card admin-org-card">
+              <div className="storage-card-head">
+                <span className="storage-icon">
+                  <ShieldCheck size={16} />
+                </span>
+                <span>
+                  <small>Quản trị hệ thống</small>
+                  <strong>{organizationName}</strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="storage-upgrade"
+                onClick={() => navigate('admin')}
+              >
+                Mở Trung tâm điều hành
+              </button>
+            </div>
+          )}
 
           <div className="profile-row">
-            <Avatar name="Hoàng Văn Chung" size="md" online />
+            {avatarSrc ? (
+              <span className="avatar avatar-md avatar-has-img">
+                <img src={avatarSrc} alt={user.fullName} />
+                <span className="avatar-online" />
+              </span>
+            ) : (
+              <Avatar name={user.fullName} size="md" online />
+            )}
             <span className="profile-copy">
-              <strong>Hoàng Văn Chung</strong>
-              <small>Giáo viên</small>
+              <strong>{user.fullName}</strong>
+              <small>{roleLabel}</small>
             </span>
-            <button type="button" className="profile-more" aria-label="Mở menu tài khoản" onClick={() => onNotify('Menu tài khoản sẽ được hoàn thiện ở bước tiếp theo.')}>
-              <ChevronRight size={16} />
+            <button
+              type="button"
+              className="profile-more"
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+              onClick={onLogout}
+            >
+              <LogOut size={16} />
             </button>
           </div>
         </div>
