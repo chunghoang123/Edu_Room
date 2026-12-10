@@ -86,8 +86,9 @@ public class ConsentService {
         Organization organization = resolveOrganization(command, session, subject);
 
         if (onBehalf) {
-            if (organization == null || (!me.isAdmin()
-                    && !organizationService.isOrgAdmin(organization.getId(), me))) {
+            if (organization == null
+                    || !organizationService.isTenantMember(organization.getId(), subject.getId())
+                    || (!me.isAdmin() && !organizationService.isOrgAdmin(organization.getId(), me))) {
                 throw ApiException.forbidden(
                         "Chỉ quản trị viên tổ chức của học sinh mới ghi hộ được đồng thuận");
             }
@@ -96,7 +97,8 @@ public class ConsentService {
         String purpose = isBlank(command.purpose())
                 ? "RECORDING"
                 : command.purpose().trim().toUpperCase(Locale.ROOT);
-        if ("AI_SUMMARY".equals(purpose) && organization != null && !organization.isAllowAi()) {
+        if ("AI_SUMMARY".equals(purpose) && organization != null
+                && Boolean.FALSE.equals(organization.isAllowAi())) {
             throw ApiException.badRequest("AI_DISABLED_BY_ORG",
                     "Tổ chức đã tắt tính năng AI, không thể ghi nhận đồng thuận AI");
         }
@@ -144,20 +146,38 @@ public class ConsentService {
                 .toList();
     }
 
-    /** Tổ chức của consent: chỉ định trực tiếp > tổ chức của lớp thuộc buổi học > tổ chức ACTIVE đầu tiên của chủ thể. */
+    /**
+     * Tổ chức của consent luôn suy từ máy chủ: tổ chức của lớp thuộc buổi học, hoặc tổ chức
+     * ACTIVE đầu tiên của chủ thể. {@code organizationId} do client gửi không được tin tưởng:
+     * nếu lệch tổ chức đã suy ra thì từ chối, để không thể giả mạo tổ chức của mình khi ghi hộ
+     * hay qua cổng AI theo tổ chức của buổi học.
+     */
     private Organization resolveOrganization(CreateConsentCommand command, ClassSession session, User subject) {
-        if (command.organizationId() != null) {
-            return organizationService.loadOrg(command.organizationId());
-        }
+        Organization derived = null;
         if (session != null && session.getSchoolClass().getOrganization() != null) {
-            return session.getSchoolClass().getOrganization();
+            derived = session.getSchoolClass().getOrganization();
+        } else {
+            AppUserPrincipal subjectPrincipal = new AppUserPrincipal(subject.getId(), subject.getEmail(),
+                    List.of(subject.getRole().name()));
+            derived = organizationService.mine(subjectPrincipal).stream()
+                    .findFirst()
+                    .map(org -> organizationService.loadOrg(org.id()))
+                    .orElse(null);
         }
-        AppUserPrincipal subjectPrincipal = new AppUserPrincipal(subject.getId(), subject.getEmail(),
-                List.of(subject.getRole().name()));
-        return organizationService.mine(subjectPrincipal).stream()
-                .findFirst()
-                .map(org -> organizationService.loadOrg(org.id()))
-                .orElse(null);
+        if (command.organizationId() != null) {
+            if (derived != null && !derived.getId().equals(command.organizationId())) {
+                throw ApiException.badRequest("ORGANIZATION_MISMATCH",
+                        "Tổ chức không khớp với tổ chức của buổi học/chủ thể");
+            }
+            if (derived == null) {
+                Organization candidate = organizationService.loadOrg(command.organizationId());
+                if (!organizationService.isTenantMember(candidate.getId(), subject.getId())) {
+                    throw ApiException.forbidden("Chủ thể không thuộc tổ chức đã chỉ định");
+                }
+                return candidate;
+            }
+        }
+        return derived;
     }
 
     private User resolveGuardianUser(Long guardianUserId) {

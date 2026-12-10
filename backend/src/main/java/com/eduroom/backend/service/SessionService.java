@@ -385,7 +385,7 @@ public class SessionService {
     private void requireRecordingConsents(ClassSession session) {
         // Cờ của tổ chức chặn cứng trước cả kiểm tra đồng thuận từng học sinh (FR-ORG-11).
         Organization organization = session.getSchoolClass().getOrganization();
-        if (organization != null && !organization.isAllowRecording()) {
+        if (organization != null && Boolean.FALSE.equals(organization.isAllowRecording())) {
             throw ApiException.badRequest("RECORDING_DISABLED_BY_ORG",
                     "Tổ chức đã tắt tính năng ghi hình (FR-ORG-11)");
         }

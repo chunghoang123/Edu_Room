@@ -200,11 +200,19 @@ public class AuthService {
         return toDto(user);
     }
 
-    /** Người dùng tự bổ sung/cập nhật ngày sinh của chính mình (thành viên được mời trước đây có thể chưa có). */
+    /**
+     * Người dùng chỉ tự bổ sung ngày sinh khi chưa từng khai báo (ví dụ thành viên được mời).
+     * Đã có ngày sinh thì không tự sửa được — tránh sửa tuổi để qua cổng đồng thuận giám hộ;
+     * sai sót cần quản trị viên tổ chức xử lý.
+     */
     public UserDto updateMyDateOfBirth(long userId, LocalDate dateOfBirth) {
         User user = userRepository.findById(userId)
                 .filter(u -> !u.isDeleted())
                 .orElseThrow(() -> ApiException.unauthorized("UNAUTHORIZED", "Người dùng không tồn tại"));
+        if (user.getDateOfBirth() != null) {
+            throw ApiException.badRequest("DATE_OF_BIRTH_ALREADY_SET",
+                    "Ngày sinh đã được khai báo, không thể tự sửa. Hãy liên hệ quản trị viên tổ chức nếu khai sai.");
+        }
         user.setDateOfBirth(dateOfBirth);
         userRepository.save(user);
         auditService.log(user, "DATE_OF_BIRTH_UPDATED", "User", user.getId(), String.valueOf(dateOfBirth));

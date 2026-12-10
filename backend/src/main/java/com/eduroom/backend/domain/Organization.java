@@ -43,11 +43,12 @@ public class Organization extends BaseEntity {
     @Column(length = 50)
     private String timezone = "Asia/Ho_Chi_Minh";
 
+    // Kiểu Boolean (nullable) để hàng cũ chưa backfill đọc được null và tầng trên coi null là "chưa tắt".
     @Column(name = "allow_recording")
-    private boolean allowRecording = true;
+    private Boolean allowRecording = Boolean.TRUE;
 
     @Column(name = "allow_ai")
-    private boolean allowAi = true;
+    private Boolean allowAi = Boolean.TRUE;
 
     @Column(name = "recording_retention_days")
     private int recordingRetentionDays = 365;
@@ -110,19 +111,19 @@ public class Organization extends BaseEntity {
         this.timezone = timezone;
     }
 
-    public boolean isAllowRecording() {
+    public Boolean isAllowRecording() {
         return allowRecording;
     }
 
-    public void setAllowRecording(boolean allowRecording) {
+    public void setAllowRecording(Boolean allowRecording) {
         this.allowRecording = allowRecording;
     }
 
-    public boolean isAllowAi() {
+    public Boolean isAllowAi() {
         return allowAi;
     }
 
-    public void setAllowAi(boolean allowAi) {
+    public void setAllowAi(Boolean allowAi) {
         this.allowAi = allowAi;
     }
 

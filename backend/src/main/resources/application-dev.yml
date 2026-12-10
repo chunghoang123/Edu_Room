@@ -5,6 +5,14 @@ spring:
     username: sa
     password: ""
     driver-class-name: org.h2.Driver
+  sql:
+    init:
+      # H2 dạng file không được coi là "embedded" nên phải ép chạy mỗi lần khởi động.
+      # Script idempotent, an toàn khi chạy lặp lại.
+      mode: always
+      # Nâng cấp schema cũ trước khi Hibernate chạy ddl-auto=update.
+      schema-locations: classpath:db/dev-migration.sql
+      continue-on-error: true
   jpa:
     hibernate:
       ddl-auto: update

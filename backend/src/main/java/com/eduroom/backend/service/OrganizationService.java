@@ -405,8 +405,9 @@ public class OrganizationService {
                 ? 365 : organization.getRecordingRetentionDays();
         return new OrgDto(organization.getId(), organization.getName(), organization.getSlug(),
                 organization.getType().name(), organization.getDescription(), memberCount, classCount,
-                myRole, organization.isEnabled(), timezone, organization.isAllowRecording(),
-                organization.isAllowAi(), retention);
+                // Hàng cũ chưa backfill (null) coi như chưa tắt tính năng, giống giá trị mặc định khi tạo mới.
+                myRole, organization.isEnabled(), timezone, !Boolean.FALSE.equals(organization.isAllowRecording()),
+                !Boolean.FALSE.equals(organization.isAllowAi()), retention);
     }
 
     private MemberDto toMemberDto(OrgMember member) {

@@ -49,16 +49,15 @@ class P0LegalFlowTest {
     }
 
     @Test
-    void registerStudent_withPastDateOfBirth_thenPatchSupplement() throws Exception {
+    void teacherWithoutDateOfBirth_thenPatchSupplement() throws Exception {
+        // Giáo viên đăng ký không bắt buộc ngày sinh; bổ sung sau qua PATCH /auth/me khi còn null.
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"p0.hasdob@eduroom.vn\",\"password\":\"Student123!\","
-                                + "\"fullName\":\"Học Sinh Có Ngày Sinh\",\"role\":\"STUDENT\","
-                                + "\"dateOfBirth\":\"2009-01-01\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.user.dateOfBirth").value("2009-01-01"));
+                        .content("{\"email\":\"p0.hasdob@eduroom.vn\",\"password\":\"Teacher123!\","
+                                + "\"fullName\":\"Giáo Viên Chưa Ngày Sinh\",\"role\":\"TEACHER\"}"))
+                .andExpect(status().isCreated());
 
-        String token = login("p0.hasdob@eduroom.vn", "Student123!");
+        String token = login("p0.hasdob@eduroom.vn", "Teacher123!");
         mockMvc.perform(patch("/api/auth/me")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -69,6 +68,123 @@ class P0LegalFlowTest {
         mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dateOfBirth").value("2008-05-20"));
+    }
+
+    @Test
+    void patchDateOfBirth_whenAlreadySet_rejected() throws Exception {
+        // Đã khai ngày sinh thì không tự sửa sang tuổi khác để qua cổng giám hộ (I2).
+        registerStudent("p0.alreadyset@eduroom.vn", "2016-01-01");
+        String token = login("p0.alreadyset@eduroom.vn", "Student123!");
+        mockMvc.perform(patch("/api/auth/me")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dateOfBirth\":\"2000-01-01\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("DATE_OF_BIRTH_ALREADY_SET"));
+    }
+
+    @Test
+    void invitedStudent_nullDateOfBirth_selfConsentBlocked_thenSupplementThenConsent() throws Exception {
+        String teacherToken = registerTeacher("p0.invited.teacher@eduroom.vn");
+        String orgId = firstOrgId(teacherToken);
+
+        // Org-ADMIN tạo học sinh mới qua lời mời: tài khoản có mật khẩu tạm, chưa có ngày sinh.
+        MvcResult invited = mockMvc.perform(post("/api/organizations/" + orgId + "/members")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"p0.invited.student@eduroom.vn\","
+                                + "\"fullName\":\"Học Sinh Được Mời\",\"role\":\"STUDENT\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String tempPassword = extractFirst(invited.getResponse().getContentAsString(),
+                "\"temporaryPassword\":\"([^\"]+)\"");
+        String studentToken = login("p0.invited.student@eduroom.vn", tempPassword);
+
+        // Chưa rõ tuổi -> không tự đồng thuận được.
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"RECORDING\",\"granted\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("GUARDIAN_CONSENT_REQUIRED"));
+
+        // Bổ sung ngày sinh (>=16) rồi tự đồng thuận bình thường.
+        mockMvc.perform(patch("/api/auth/me")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dateOfBirth\":\"2008-01-01\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"RECORDING\",\"granted\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("VALID"));
+    }
+
+    @Test
+    void consentOnBehalf_crossOrganizationSpoof_rejected() throws Exception {
+        // Tổ chức nạn nhân + học sinh, và kẻ tấn công tự có tổ chức riêng làm org-ADMIN của mình.
+        String victimTeacherToken = registerTeacher("p0.spoof.victim@eduroom.vn");
+        String victimOrgId = firstOrgId(victimTeacherToken);
+        String victimClassId = createClass(victimTeacherToken, victimOrgId, "Lớp Nạn Nhân");
+        String victimStudentId = registerStudent("p0.spoof.student@eduroom.vn", "2008-01-01");
+        addMember(victimTeacherToken, victimOrgId, "p0.spoof.student@eduroom.vn", "STUDENT");
+        enroll(victimTeacherToken, victimClassId, victimStudentId);
+
+        String attackerToken = registerTeacher("p0.spoof.attacker@eduroom.vn");
+        String attackerOrgId = firstOrgId(attackerToken);
+
+        // Giả mạo organizationId của mình khi ghi hộ toàn cục -> 400 (không tin client chọn tổ chức).
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + attackerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subjectUserId\":" + victimStudentId
+                                + ",\"organizationId\":" + attackerOrgId
+                                + ",\"purpose\":\"RECORDING\",\"granted\":true,\"givenBy\":\"GUARDIAN\","
+                                + "\"guardianName\":\"Kẻ Giả Mạo\",\"guardianContact\":\"0900000000\","
+                                + "\"childAssent\":true}"))
+                .andExpect(status().isBadRequest());
+
+        // Không gửi organizationId cũng bị chặn vì không phải org-ADMIN của tổ chức chủ thể.
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + attackerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subjectUserId\":" + victimStudentId
+                                + ",\"purpose\":\"RECORDING\",\"granted\":true,\"givenBy\":\"GUARDIAN\","
+                                + "\"guardianName\":\"Kẻ Giả Mạo\",\"guardianContact\":\"0900000000\","
+                                + "\"childAssent\":true}"))
+                .andExpect(status().isForbidden());
+
+        // Giả mạo cả khi kèm sessionId của buổi thuộc tổ chức nạn nhân.
+        String victimSessionId = createSession(victimTeacherToken, victimClassId, "Buổi nạn nhân", 7);
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + attackerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subjectUserId\":" + victimStudentId
+                                + ",\"sessionId\":" + victimSessionId
+                                + ",\"organizationId\":" + attackerOrgId
+                                + ",\"purpose\":\"RECORDING\",\"granted\":true,\"givenBy\":\"GUARDIAN\","
+                                + "\"guardianName\":\"Kẻ Giả Mạo\",\"guardianContact\":\"0900000000\","
+                                + "\"childAssent\":true}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void aiConsent_orgDisablesAi_blocked() throws Exception {
+        String teacherToken = registerTeacher("p0.ai.teacher@eduroom.vn");
+        String orgId = firstOrgId(teacherToken);
+        mockMvc.perform(patch("/api/organizations/" + orgId + "/settings")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"allowAi\":false}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"AI_SUMMARY\",\"granted\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("AI_DISABLED_BY_ORG"));
     }
 
     @Test
