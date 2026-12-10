@@ -20,7 +20,7 @@ Cần JDK 21 (ví dụ Temurin 21). Trong thư mục `backend/`:
 ./mvnw spring-boot:run
 ```
 
-Mặc định chạy ở cổng **8080** với profile `dev`: tự tạo bảng và nạp dữ liệu mẫu (giống hệt dữ liệu giao diện đang dùng: 6 lớp, lịch tuần, 5 bài tập, 6 tệp, 5 việc cần làm, 5 hội thoại, 1 buổi học LIVE kèm khảo sát).
+Mặc định chạy ở cổng **8080** với profile `dev`: tự tạo bảng và nạp dữ liệu mẫu (giống hệt dữ liệu giao diện đang dùng: 6 lớp, lịch tuần, 5 bài tập, 6 tệp, 5 việc cần làm, 5 hội thoại, 1 buổi học LIVE kèm khảo sát). Với H2 dạng file, `spring.sql.init.mode=always` chạy `db/dev-migration.sql` idempotent để nâng cấp schema cũ trước khi Hibernate `ddl-auto: update`.
 
 Nếu cổng 8080 trên máy bạn đã có tiến trình khác chiếm, đổi cổng bằng biến môi trường, frontend đi kèm cũng cần biết cổng đó:
 
@@ -40,7 +40,7 @@ Swagger UI: <http://localhost:8080/swagger-ui.html> (đổi cổng theo `SERVER_
 | Email | Mật khẩu | Vai trò |
 | --- | --- | --- |
 | `admin@eduroom.vn` | `Admin123!` | Quản trị viên |
-| `chung@eduroom.vn` | `Teacher123!` | Giáo viên (tài khoản giao diện tự đăng nhập) |
+| `chung@eduroom.vn` | `Teacher123!` | Giáo viên (dữ liệu mẫu đầy đủ) |
 | `mai.anh@eduroom.vn`, `thu.ha@eduroom.vn`, `minh.quan@eduroom.vn`, `lan.phuong@eduroom.vn`, `duc.huy@eduroom.vn` | `Teacher123!` | Giáo viên các lớp còn lại |
 | `student01@eduroom.vn` … `student28@eduroom.vn` | `Student123!` | Học sinh |
 | `parent.minh@eduroom.vn` | `Parent123!` | Phụ huynh |
@@ -51,10 +51,13 @@ Swagger UI: <http://localhost:8080/swagger-ui.html> (đổi cổng theo `SERVER_
 ./mvnw test
 ```
 
-Có 2 test luồng nghiệp vụ chạy trên H2 in-memory:
+Có 5 test class luồng nghiệp vụ (12 test) chạy trên H2 in-memory:
 
 - `AuthAndClassFlowTest`: đăng nhập → xem lớp → đăng ký học sinh → ghi danh → tạo bài tập → nộp bài → chấm điểm; học sinh không tạo được lớp (403).
+- `BusinessRulesFlowTest`: kiểm tra quy tắc MVP — quyền theo tổ chức, điểm danh, công bố điểm và các ràng buộc nghiệp vụ chính.
 - `SessionAndPollFlowTest`: lịch tuần & trạng thái phòng LIVE → tạo khảo sát/bầu chọn (bầu lần hai bị từ chối) → bật ghi hình bị chặn khi thiếu đồng thuận BR-10 → bắt đầu/kết thúc buổi học.
+- `SecurityAndReportFlowTest`: mời thành viên không leo thang quyền toàn cục, `@PreAuthorize` trả 403 đúng chuẩn, báo cáo điểm danh theo tổ chức, phụ huynh chưa liên kết thấy 0 lớp.
+- `P0LegalFlowTest` (SRS v1.2): ngày sinh/nhóm tuổi khi đăng ký, Consent người giám hộ theo tổ chức + ghi hộ chỉ org-ADMIN, cờ ghi hình/AI của tổ chức, thông báo in-app cho sự kiện lớp.
 
 ## Chạy bằng Docker (PostgreSQL)
 
@@ -70,15 +73,18 @@ Biến môi trường chính: `SPRING_DATASOURCE_*` (chỉ đặt khi không dù
 
 | Nhóm | Endpoint tiêu biểu |
 | --- | --- |
-| Xác thực | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me` |
-| Lớp học | `GET /api/classes?status=&q=`, `GET /api/classes/{id}`, `POST/PUT/DELETE /api/classes/{id}`, `POST /api/classes/{id}/enrollments`, `GET /api/classes/{id}/students` |
-| Buổi học | `GET /api/sessions/week?date=`, `POST /api/sessions`, `POST /api/sessions/{id}/start|end|join`, `PATCH /api/sessions/{id}/attendance/me`, `GET /api/sessions/{id}/state`, chat: `GET/POST /api/sessions/{id}/messages` |
-| Bài tập | `GET /api/assignments?q=&status=`, `POST /api/assignments`, `POST /api/assignments/{id}/submissions`, `GET /api/assignments/{id}/submissions`, `PATCH /api/assignments/submissions/{id}/grade` |
+| Xác thực | `POST /api/auth/register` (STUDENT bắt buộc `dateOfBirth`), `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `POST /api/auth/change-password`, `GET /api/auth/me`, `PATCH /api/auth/me` (tự bổ sung ngày sinh) |
+| Tổ chức & khóa học | `GET /api/organizations/mine`, `GET/POST /api/organizations`, `PATCH /api/organizations/{id}/settings` (org-ADMIN: timezone, `allowRecording`, `allowAi`, `recordingRetentionDays`), `GET/POST /api/organizations/{id}/members`, `GET/POST /api/organizations/{id}/courses`, `PATCH /api/organizations/courses/{courseId}` |
+| Lớp học | `GET /api/classes?status=&q=`, `GET /api/classes/{id}`, `POST/PUT/DELETE /api/classes/{id}`, `POST /api/classes/{id}/enrollments`, `DELETE /api/classes/{id}/enrollments/{studentId}`, `GET /api/classes/{id}/students` |
+| Buổi học | `GET /api/sessions/week?date=`, `POST /api/sessions`, `POST /api/sessions/{id}/start|end|cancel|join|leave`, `PATCH /api/sessions/{id}/attendances/{userId}`, `PATCH /api/sessions/{id}/attendance/me`, `GET /api/sessions/{id}/attendances`, `GET /api/sessions/{id}/state`, chat: `GET/POST /api/sessions/{id}/messages` |
+| Báo cáo điểm danh | `GET /api/reports/attendance/classes/{classId}`, `GET /api/reports/attendance/students/{studentId}` |
+| Bài tập | `GET /api/assignments?q=&status=`, `POST /api/assignments`, `POST /api/assignments/{id}/submissions`, `GET /api/assignments/{id}/submissions`, `PATCH /api/assignments/submissions/{id}/grade`, `PATCH /api/assignments/{id}/publish` |
 | Kho tài liệu | `GET /api/materials?q=&type=`, `POST /api/materials`, `DELETE /api/materials/{id}` |
 | Việc cần làm | `GET /api/todos`, `POST /api/todos`, `PATCH /api/todos/{id}` (`{"done":true}`) |
 | Tin nhắn | `GET /api/conversations`, `GET/POST /api/conversations/{id}/messages` |
 | Khảo sát | `POST /api/sessions/{id}/polls`, `GET /api/polls/{id}`, `POST /api/polls/{id}/votes` |
-| Đồng thuận & kiểm toán | `POST /api/consents`, `GET /api/consents/mine`, `GET /api/audit-logs` (ADMIN) |
+| Đồng thuận & kiểm toán | `POST /api/consents` (người giám hộ cho trẻ <16; org-ADMIN ghi hộ bằng `subjectUserId`), `GET /api/consents/mine`, `GET /api/audit-logs` (ADMIN) |
+| Thông báo | `GET /api/notifications?unreadOnly=`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `PATCH /api/notifications/read-all` |
 
 Quy ước lỗi thống nhất: `{ "code": "...", "message": "...", "fieldErrors": {...} | null }`.
 
@@ -98,12 +104,12 @@ src/main/java/com/eduroom/backend/
 
 ## Phạm vi MVP và phần còn lại theo SRS
 
-**Đã có ở MVP này:** xác thực JWT + refresh xoay vòng, RBAC theo vai trò, lớp/ghi danh, buổi học + điểm danh + trạng thái giơ tay/micro/camera, đồng thuận ghi hình (BR-10), bài tập/nộp/chấm, kho tài liệu (mới lưu metadata), việc cần làm, hội thoại + chat buổi học, khảo sát, nhật ký kiểm toán, OpenAPI.
+**Đã có ở MVP này:** xác thực JWT + refresh xoay vòng (kèm quên/đặt lại/đổi mật khẩu), ngày sinh và xác minh nhóm tuổi khi đăng ký học sinh, RBAC theo vai trò và theo tổ chức, tổ chức (kèm cài đặt timezone/cờ ghi hình/AI/thời hạn lưu)/khóa học/lớp/ghi danh, buổi học + điểm danh thủ công & tự động + hủy buổi, báo cáo điểm danh, đồng thuận ghi hình theo tổ chức và người giám hộ (BR-10), bài tập/nộp/chấm/công bố điểm, kho tài liệu (mới lưu metadata), việc cần làm, hội thoại + chat, khảo sát, thông báo trong ứng dụng cho sự kiện lớp, nhật ký kiểm toán, OpenAPI.
 
-**Chưa làm (đúng lộ trình phân giai đoạn của SRS):**
+**Chưa làm (đúng lộ trình phân giai đoạn của SRS v1.2 — 34 bảng lõi + 3 bảng mở rộng):**
 
 - WebSocket thời gian thực cho chat/bảng trắng/poll — hiện giao diện lấy trạng thái phòng học qua `GET /api/sessions/{id}/state` (polling).
 - WebRTC SFU (Mediasoup/Janus) cho video thật; Redis cache/khóa phân tán; lưu nội dung tệp và ghi hình lên S3-compatible storage (hiện chỉ lưu metadata + dung lượng).
-- Bảng EXAM_ANSWERS và các bảng giai đoạn 2–3 của SRS (32 bảng lõi): AI tóm tắt/chấm bài, gói dịch vụ/thanh toán, API_KEYS/WEBHOOKS.
-- Migration cơ sở dữ liệu có phiên bản (Flyway) thay cho `ddl-auto: update`; JWT HS256 tự cài cho MVP — production nên chuyển sang thư viện JOSE chuẩn và xoay khóa định kỳ.
-- Frontend mới nối API thật cho danh sách/tạo lớp và việc cần làm; các trang Lịch dạy/Bài tập/Kho tài liệu/Tin nhắn/Phòng học vẫn đọc dữ liệu mẫu dù endpoint đã sẵn sàng.
+- Phân hệ thi trực tuyến (QUESTIONS/EXAMS/EXAM_ATTEMPTS/EXAM_ANSWERS) và gói dịch vụ/thanh toán (PLANS/SUBSCRIPTIONS/PAYMENTS); AI tóm tắt/chấm bài, API_KEYS/WEBHOOKS; liên kết phụ huynh–học sinh (PARENT_LINKS, GĐ2); gửi email thật cho thông báo (đợt này chỉ kênh IN_APP); job xóa ghi hình hết hạn theo `recordingRetentionDays`.
+- Migration cơ sở dữ liệu có phiên bản (Flyway) thay cho `ddl-auto: update` + script `db/dev-migration.sql` cho DB dev cũ; JWT HS256 tự cài cho MVP — production nên chuyển sang thư viện JOSE chuẩn và xoay khóa định kỳ.
+- Frontend đã nối API thật cho đăng nhập/đăng ký (kèm ngày sinh)/quên mật khẩu, tổng quan, lịch dạy, lớp học, bài tập, kho tài liệu, tin nhắn và chuông thông báo. Phòng học trực tuyến lấy danh sách người tham gia từ API, nhưng slide/bảng trắng/video vẫn là mô phỏng frontend và chưa có WebRTC.
