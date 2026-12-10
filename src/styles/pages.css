@@ -691,6 +691,26 @@
   margin-bottom: 0;
 }
 
+.library-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.library-breadcrumb strong {
+  color: var(--ink);
+}
+
+.library-breadcrumb-count {
+  margin-left: auto;
+  color: var(--muted-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
 .file-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
