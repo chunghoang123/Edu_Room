@@ -1398,7 +1398,7 @@
 }
 
 .consent-switch.is-on {
-  background: var(--teal);
+  background: var(--primary);
 }
 
 .consent-switch.is-on span {

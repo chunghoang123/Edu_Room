@@ -530,7 +530,7 @@ export function Dashboard({
           </button>
           <button type="button" className="admin-shortcut-card" onClick={onOpenAdmin}>
             <span className="shortcut-icon shortcut-amber">
-              <Icon name="activity" size={19}  />
+              <Icon name="monitoring" size={19}  />
             </span>
             <div>
               <strong>Nhật ký kiểm toán</strong>

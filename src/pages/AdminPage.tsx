@@ -1052,7 +1052,7 @@ export function AdminPage({
     { key: 'overview', label: 'Tổng quan hệ thống', icon: 'verified_user' },
     { key: 'members', label: 'Người dùng', icon: 'group', badge: members.length },
     { key: 'courses', label: 'Khóa học', icon: 'menu_book', badge: courses.length },
-    { key: 'audit', label: 'Nhật ký kiểm toán', icon: 'activity', badge: auditLogs.length },
+    { key: 'audit', label: 'Nhật ký kiểm toán', icon: 'monitoring', badge: auditLogs.length },
   ]
 
   const orgDataStatus: 'loading' | 'error' | 'ok' = loading ? 'loading' : error ? 'error' : 'ok'
@@ -1176,7 +1176,7 @@ export function AdminPage({
               className="admin-quick-btn"
               onClick={() => setTab('audit')}
             >
-              <Icon name="activity" size={15}  />
+              <Icon name="monitoring" size={15}  />
               <span>Nhật ký kiểm toán</span>
               <small>{auditLogs.length}</small>
             </button>
@@ -1446,7 +1446,7 @@ export function AdminPage({
               ) : auditLogs.length === 0 ? (
                 <div className="empty-state admin-empty-inline">
                   <div className="empty-icon">
-                    <Icon name="activity" size={22}  />
+                    <Icon name="monitoring" size={22}  />
                   </div>
                   <h3>Chưa có hoạt động</h3>
                   <p>Nhật ký sẽ xuất hiện khi có thao tác tạo hoặc thay đổi dữ liệu.</p>
@@ -1899,7 +1899,7 @@ export function AdminPage({
           ) : visibleAuditLogs.length === 0 ? (
             <div className="empty-state admin-empty-inline">
               <div className="empty-icon">
-                <Icon name="activity" size={22}  />
+                <Icon name="monitoring" size={22}  />
               </div>
               <h3>Không có nhật ký phù hợp</h3>
               <p>Thử từ khóa khác hoặc làm mới để tải các bản ghi mới nhất.</p>

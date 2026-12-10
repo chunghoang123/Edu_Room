@@ -2,7 +2,7 @@
 // Gradient/accent từ backend (palette cũ) không dùng trực tiếp cho hiển thị nữa.
 const MD3_COVERS = [
   { gradient: 'linear-gradient(135deg, #1d4ed8, #0037b0)', accent: '#0037b0' },
-  { gradient: 'linear-gradient(135deg, #fea619, #f59e0b)', accent: '#b45309' },
+  { gradient: 'linear-gradient(135deg, #b45309, #92400e)', accent: '#b45309' },
   { gradient: 'linear-gradient(135deg, #a73400, #7f2500)', accent: '#a73400' },
   { gradient: 'linear-gradient(135deg, #15803d, #14532d)', accent: '#15803d' },
   { gradient: 'linear-gradient(135deg, #6056f0, #9154e7)', accent: '#6056f0' },

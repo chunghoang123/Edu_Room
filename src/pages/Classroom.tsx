@@ -1041,7 +1041,7 @@ export function Classroom({
             aria-label={sideOpen ? 'Ẩn bảng bên' : 'Hiện bảng bên'}
             onClick={() => setSideOpen((value) => !value)}
           >
-            <Icon name="panel_right_close" size={17}  />
+            <Icon name="dock_to_right" size={17}  />
           </button>
         </div>
       </header>
@@ -1379,7 +1379,7 @@ export function Classroom({
                 aria-label={cameraOn ? 'Tắt camera' : 'Bật camera'}
                 title={cameraOn ? 'Tắt camera' : 'Bật camera'}
               >
-                {cameraOn ? <Icon name="videocam" size={19}  /> : <Icon name="videocamera_off" size={19}  />}
+                {cameraOn ? <Icon name="videocam" size={19}  /> : <Icon name="videocam_off" size={19}  />}
               </button>
               {isStaff && (
                 <button
