@@ -1,14 +1,14 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { CheckCircle2, X } from 'lucide-react'
+import { Icon } from './Icon'
 
 const avatarColors = [
-  '#dff3c8',
-  '#dce8ff',
-  '#ffe0d7',
-  '#f4dcff',
-  '#d5f5ee',
-  '#fff0c7',
-  '#e4e7ec',
+  '#ededf9',
+  '#ffdad6',
+  '#dcfce7',
+  '#fef3c7',
+  '#e0e1f4',
+  '#ffc9b7',
+  '#d9d9e5',
 ]
 
 export function Avatar({
@@ -141,11 +141,11 @@ export function Toast({
   return (
     <div className="toast" role="status">
       <span className="toast-icon">
-        <CheckCircle2 size={17} />
+        <Icon name="check_circle" size={17}  />
       </span>
       <span>{message}</span>
       <button type="button" className="toast-close" onClick={onClose} aria-label="Đóng thông báo">
-        <X size={15} />
+        <Icon name="close" size={15}  />
       </button>
     </div>
   )
