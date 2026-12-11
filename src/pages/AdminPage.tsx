@@ -10,11 +10,14 @@ import {
   exportAuditLogsCsv,
   fetchAuditLogs,
   fetchClassAttendanceReport,
+  fetchOrgConsents,
   fetchMyOrganizations,
   fetchOrganizationCourses,
   fetchOrganizationMembers,
+  submitConsent,
   updateOrganizationCourse,
   updateOrganizationMemberStatus,
+  updateOrganizationSettings,
 } from '../api/client'
 import type {
   AdminCourse,
@@ -24,13 +27,14 @@ import type {
   AuditLogItem,
   AuthUser,
   ClassAttendanceReport,
+  ConsentItem,
   ClassItem,
   CreateCourseInput,
   CreateMemberInput,
   OrganizationItem,
 } from '../types'
 
-type AdminTab = 'overview' | 'members' | 'courses' | 'audit'
+type AdminTab = 'overview' | 'members' | 'courses' | 'settings' | 'consents' | 'audit'
 type MemberFilter = 'all' | AdminMemberStatus
 type CourseFilter = 'all' | AdminCourse['status']
 
@@ -793,6 +797,24 @@ export function AdminPage({
   const [busyUserId, setBusyUserId] = useState<number | null>(null)
   const [busyCourseId, setBusyCourseId] = useState<number | null>(null)
 
+  // Tab Cài đặt tổ chức (SCR-05) và Consent (FR-ORG-10)
+  const [settingsTimezone, setSettingsTimezone] = useState('Asia/Ho_Chi_Minh')
+  const [settingsAllowRecording, setSettingsAllowRecording] = useState(true)
+  const [settingsAllowAi, setSettingsAllowAi] = useState(true)
+  const [settingsRetention, setSettingsRetention] = useState('365')
+  const [settingsBusy, setSettingsBusy] = useState(false)
+  const [orgConsents, setOrgConsents] = useState<ConsentItem[]>([])
+  const [consentsLoading, setConsentsLoading] = useState(false)
+  const [consentSubjectId, setConsentSubjectId] = useState('')
+  const [consentPurpose, setConsentPurpose] = useState<'RECORDING' | 'AI_SUMMARY'>('RECORDING')
+  const [consentGivenBy, setConsentGivenBy] = useState<'SELF' | 'GUARDIAN'>('GUARDIAN')
+  const [consentGuardianName, setConsentGuardianName] = useState('')
+  const [consentGuardianRelation, setConsentGuardianRelation] = useState('')
+  const [consentGuardianContact, setConsentGuardianContact] = useState('')
+  const [consentChildAssent, setConsentChildAssent] = useState(false)
+  const [consentBusy, setConsentBusy] = useState(false)
+  const [revokingConsentId, setRevokingConsentId] = useState<number | null>(null)
+
   const scopedOrganizations = useMemo(
     () =>
       orgAdminOnly
@@ -807,6 +829,17 @@ export function AdminPage({
     [organizationId, scopedOrganizations],
   )
   const activeOrganizationId = selectedOrganization?.id ?? null
+
+  // Đồng bộ form cài đặt theo tổ chức đang chọn bằng mẫu chỉnh state khi render
+  // (tránh thêm effect đồng bộ gây warning lint set-state-in-effect).
+  const [settingsOrgId, setSettingsOrgId] = useState<number | null>(null)
+  if (selectedOrganization && selectedOrganization.id !== settingsOrgId) {
+    setSettingsOrgId(selectedOrganization.id)
+    setSettingsTimezone(selectedOrganization.timezone ?? 'Asia/Ho_Chi_Minh')
+    setSettingsAllowRecording(selectedOrganization.allowRecording !== false)
+    setSettingsAllowAi(selectedOrganization.allowAi !== false)
+    setSettingsRetention(String(selectedOrganization.recordingRetentionDays ?? 365))
+  }
 
   const refreshOrganizations = useCallback(async () => {
     try {
@@ -861,6 +894,98 @@ export function AdminPage({
   useEffect(() => {
     void loadAuditLogs()
   }, [loadAuditLogs])
+
+  const loadOrgConsents = useCallback(
+    async (orgId: number | null = activeOrganizationId) => {
+      if (!orgId) {
+        setOrgConsents([])
+        return
+      }
+      setConsentsLoading(true)
+      try {
+        setOrgConsents(await fetchOrgConsents(orgId))
+      } catch (loadError) {
+        onNotify(errorMessage(loadError, 'Không tải được danh sách Consent.'))
+      } finally {
+        setConsentsLoading(false)
+      }
+    },
+    [activeOrganizationId, onNotify],
+  )
+
+  const saveOrgSettings = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!activeOrganizationId) return
+    setSettingsBusy(true)
+    try {
+      await updateOrganizationSettings(activeOrganizationId, {
+        timezone: settingsTimezone.trim() || undefined,
+        allowRecording: settingsAllowRecording,
+        allowAi: settingsAllowAi,
+        recordingRetentionDays: Number(settingsRetention),
+      })
+      onNotify('Đã lưu cài đặt tổ chức.')
+      await refreshOrganizations()
+    } catch (saveError) {
+      onNotify(errorMessage(saveError, 'Không lưu được cài đặt tổ chức.'))
+    } finally {
+      setSettingsBusy(false)
+    }
+  }
+
+  const submitOrgConsent = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!activeOrganizationId || !consentSubjectId) {
+      onNotify('Hãy chọn học sinh cần ghi nhận đồng thuận.')
+      return
+    }
+    setConsentBusy(true)
+    try {
+      await submitConsent({
+        subjectUserId: Number(consentSubjectId),
+        organizationId: activeOrganizationId,
+        purpose: consentPurpose,
+        granted: true,
+        givenBy: consentGivenBy,
+        guardianName: consentGivenBy === 'GUARDIAN' ? consentGuardianName.trim() || undefined : undefined,
+        guardianRelation:
+          consentGivenBy === 'GUARDIAN' ? consentGuardianRelation.trim() || undefined : undefined,
+        guardianContact:
+          consentGivenBy === 'GUARDIAN' ? consentGuardianContact.trim() || undefined : undefined,
+        childAssent: consentGivenBy === 'GUARDIAN' ? consentChildAssent : undefined,
+      })
+      onNotify('Đã ghi nhận đồng thuận của tổ chức.')
+      setConsentGuardianName('')
+      setConsentGuardianRelation('')
+      setConsentGuardianContact('')
+      setConsentChildAssent(false)
+      await loadOrgConsents()
+    } catch (submitError) {
+      onNotify(errorMessage(submitError, 'Không ghi nhận được đồng thuận.'))
+    } finally {
+      setConsentBusy(false)
+    }
+  }
+
+  const revokeOrgConsent = async (consent: ConsentItem) => {
+    if (!activeOrganizationId) return
+    setRevokingConsentId(consent.id)
+    try {
+      await submitConsent({
+        subjectUserId: consent.userId,
+        sessionId: consent.sessionId ?? null,
+        organizationId: activeOrganizationId,
+        purpose: consent.purpose,
+        granted: false,
+      })
+      onNotify('Đã thu hồi đồng thuận.')
+      await loadOrgConsents()
+    } catch (revokeError) {
+      onNotify(errorMessage(revokeError, 'Không thu hồi được đồng thuận.'))
+    } finally {
+      setRevokingConsentId(null)
+    }
+  }
 
   useEffect(() => {
     setMemberPage(0)
@@ -1074,6 +1199,8 @@ export function AdminPage({
     { key: 'overview', label: 'Tổng quan hệ thống', icon: 'verified_user' },
     { key: 'members', label: 'Người dùng', icon: 'group', badge: members.length },
     { key: 'courses', label: 'Khóa học', icon: 'menu_book', badge: courses.length },
+    { key: 'settings', label: 'Cài đặt tổ chức', icon: 'settings' },
+    { key: 'consents', label: 'Consent tổ chức', icon: 'verified_user', badge: orgConsents.length },
     { key: 'audit', label: 'Nhật ký kiểm toán', icon: 'monitoring', badge: auditLogs.length },
   ]
 
@@ -1211,7 +1338,13 @@ export function AdminPage({
             <small>Chuyển tổ chức</small>
             <select
               value={activeOrganizationId ?? ''}
-              onChange={(event) => setOrganizationId(Number(event.target.value))}
+              onChange={(event) => {
+                const nextOrgId = Number(event.target.value)
+                setOrganizationId(nextOrgId)
+                if (tab === 'consents') {
+                  void loadOrgConsents(nextOrgId)
+                }
+              }}
               aria-label="Chọn tổ chức"
               disabled={scopedOrganizations.length === 0}
             >
@@ -1297,7 +1430,12 @@ export function AdminPage({
             role="tab"
             aria-selected={tab === item.key}
             className={tab === item.key ? 'is-active' : ''}
-            onClick={() => setTab(item.key)}
+            onClick={() => {
+              setTab(item.key)
+              if (item.key === 'consents') {
+                void loadOrgConsents()
+              }
+            }}
           >
             <Icon name={item.icon} size={15} />
             {item.label}
@@ -1860,6 +1998,234 @@ export function AdminPage({
                               </button>
                             )}
                           </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'settings' && (
+        <section className="panel admin-table-panel">
+          <div className="admin-panel-head admin-table-head">
+            <div>
+              <h2>Cài đặt tổ chức</h2>
+              <p>
+                Chính sách quyền riêng tư và vận hành của{' '}
+                {selectedOrganization?.name ?? 'tổ chức đang chọn'} (SCR-05).
+              </p>
+            </div>
+          </div>
+          <form className="admin-settings-form" onSubmit={saveOrgSettings}>
+            <label className="form-field">
+              <span>Múi giờ</span>
+              <input
+                value={settingsTimezone}
+                onChange={(event) => setSettingsTimezone(event.target.value)}
+                placeholder="Asia/Ho_Chi_Minh"
+              />
+            </label>
+            <label className="form-field">
+              <span>Thời hạn lưu ghi hình (ngày)</span>
+              <input
+                type="number"
+                min={1}
+                max={3650}
+                required
+                value={settingsRetention}
+                onChange={(event) => setSettingsRetention(event.target.value)}
+              />
+            </label>
+            <label className="admin-setting-toggle">
+              <input
+                type="checkbox"
+                checked={settingsAllowRecording}
+                onChange={(event) => setSettingsAllowRecording(event.target.checked)}
+              />
+              <span>Cho phép ghi hình buổi học trong tổ chức</span>
+            </label>
+            <label className="admin-setting-toggle">
+              <input
+                type="checkbox"
+                checked={settingsAllowAi}
+                onChange={(event) => setSettingsAllowAi(event.target.checked)}
+              />
+              <span>Cho phép xử lý AI (tóm tắt buổi học, gợi ý chấm bài)</span>
+            </label>
+            <div className="modal-actions">
+              <button type="submit" className="button button-primary" disabled={settingsBusy || !activeOrganizationId}>
+                {settingsBusy ? 'Đang lưu...' : 'Lưu cài đặt'}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {tab === 'consents' && (
+        <section className="panel admin-table-panel">
+          <div className="admin-panel-head admin-table-head">
+            <div>
+              <h2>Consent của tổ chức</h2>
+              <p>
+                Đồng thuận ghi hình và xử lý AI đã ghi nhận cho thành viên của{' '}
+                {selectedOrganization?.name ?? 'tổ chức đang chọn'} (FR-ORG-10).
+              </p>
+            </div>
+            <div className="admin-head-actions">
+              <button
+                type="button"
+                className="button button-muted"
+                onClick={() => void loadOrgConsents()}
+                disabled={consentsLoading}
+              >
+                <Icon name="refresh" size={15}  /> Làm mới
+              </button>
+            </div>
+          </div>
+
+          <form className="org-consent-form" onSubmit={submitOrgConsent}>
+            <label className="form-field">
+              <span>Học sinh</span>
+              <select
+                value={consentSubjectId}
+                onChange={(event) => setConsentSubjectId(event.target.value)}
+                required
+              >
+                <option value="">Chọn học sinh…</option>
+                {members
+                  .filter((member) => member.role === 'STUDENT')
+                  .map((member) => (
+                    <option key={member.userId} value={member.userId}>
+                      {member.fullName} ({member.email})
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="form-field">
+              <span>Mục đích</span>
+              <select
+                value={consentPurpose}
+                onChange={(event) => setConsentPurpose(event.target.value as 'RECORDING' | 'AI_SUMMARY')}
+              >
+                <option value="RECORDING">Ghi hình buổi học</option>
+                <option value="AI_SUMMARY">Tóm tắt AI</option>
+              </select>
+            </label>
+            <label className="form-field">
+              <span>Người đồng thuận</span>
+              <select
+                value={consentGivenBy}
+                onChange={(event) => setConsentGivenBy(event.target.value as 'SELF' | 'GUARDIAN')}
+              >
+                <option value="GUARDIAN">Người giám hộ</option>
+                <option value="SELF">Chính học sinh</option>
+              </select>
+            </label>
+            {consentGivenBy === 'GUARDIAN' && (
+              <>
+                <label className="form-field">
+                  <span>Tên người giám hộ</span>
+                  <input
+                    value={consentGuardianName}
+                    onChange={(event) => setConsentGuardianName(event.target.value)}
+                    placeholder="Họ tên cha/mẹ/người giám hộ"
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Quan hệ với học sinh</span>
+                  <input
+                    value={consentGuardianRelation}
+                    onChange={(event) => setConsentGuardianRelation(event.target.value)}
+                    placeholder="Cha/Mẹ/Người giám hộ"
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Liên hệ người giám hộ</span>
+                  <input
+                    value={consentGuardianContact}
+                    onChange={(event) => setConsentGuardianContact(event.target.value)}
+                    placeholder="Email hoặc số điện thoại minh chứng"
+                  />
+                </label>
+                <label className="admin-setting-toggle">
+                  <input
+                    type="checkbox"
+                    checked={consentChildAssent}
+                    onChange={(event) => setConsentChildAssent(event.target.checked)}
+                  />
+                  <span>Học sinh (7–&lt;16 tuổi) đồng thuận cùng người giám hộ</span>
+                </label>
+              </>
+            )}
+            <div className="modal-actions">
+              <button type="submit" className="button button-primary" disabled={consentBusy || !activeOrganizationId}>
+                {consentBusy ? 'Đang ghi nhận...' : 'Ghi nhận đồng thuận'}
+              </button>
+            </div>
+          </form>
+
+          {consentsLoading ? (
+            <p className="admin-loading">Đang tải danh sách Consent...</p>
+          ) : orgConsents.length === 0 ? (
+            <div className="empty-state admin-empty-inline">
+              <div className="empty-icon">
+                <Icon name="verified_user" size={22}  />
+              </div>
+              <h3>Chưa có đồng thuận nào trong tổ chức</h3>
+              <p>Ghi nhận đồng thuận bằng biểu mẫu phía trên hoặc khi học sinh tự đồng thuận.</p>
+            </div>
+          ) : (
+            <div className="table-scroll">
+              <table className="data-table admin-data-table">
+                <thead>
+                  <tr>
+                    <th>Chủ thể</th>
+                    <th>Mục đích</th>
+                    <th>Người đồng thuận</th>
+                    <th>Trạng thái</th>
+                    <th>Thời điểm</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {orgConsents.map((consent) => {
+                    const subject = members.find((member) => member.userId === consent.userId)
+                    const granted = consent.status ? consent.status === 'VALID' : consent.granted
+                    return (
+                      <tr key={consent.id}>
+                        <td>
+                          <div className="admin-member-cell">
+                            <Avatar name={subject?.fullName ?? 'Học sinh'} size="sm" />
+                            <strong>{subject?.fullName ?? `Người dùng #${consent.userId}`}</strong>
+                          </div>
+                        </td>
+                        <td>{consent.purpose === 'AI_SUMMARY' ? 'Tóm tắt AI' : consent.purpose}</td>
+                        <td>
+                          {consent.givenBy === 'GUARDIAN'
+                            ? `Giám hộ: ${consent.guardianName ?? '—'}${consent.guardianRelation ? ` (${consent.guardianRelation})` : ''}`
+                            : 'Chính chủ thể'}
+                        </td>
+                        <td>
+                          <Badge tone={granted ? 'open' : 'closed'} dot>
+                            {granted ? 'VALID' : 'WITHDRAWN'}
+                          </Badge>
+                        </td>
+                        <td>{formatDateTime(consent.decidedAt)}</td>
+                        <td>
+                          {granted && (
+                            <button
+                              type="button"
+                              className="button button-muted button-small"
+                              disabled={revokingConsentId === consent.id}
+                              onClick={() => void revokeOrgConsent(consent)}
+                            >
+                              {revokingConsentId === consent.id ? 'Đang thu hồi...' : 'Thu hồi'}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     )

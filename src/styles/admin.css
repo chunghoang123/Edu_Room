@@ -1234,3 +1234,46 @@
     justify-content: flex-start;
   }
 }
+
+/* Tab Cài đặt tổ chức + Consent (org-admin) */
+.admin-settings-form {
+  display: grid;
+  gap: 14px;
+  max-width: 560px;
+  padding: 4px 18px 18px;
+}
+
+.admin-setting-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-setting-toggle input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+}
+
+.org-consent-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--paper-deep);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.org-consent-form .admin-setting-toggle {
+  align-self: end;
+  min-height: 42px;
+}
+
+.org-consent-form .modal-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+}
