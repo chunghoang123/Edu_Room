@@ -518,16 +518,20 @@ export function Classroom({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [presenting])
 
-  // Redraw whiteboard canvas whenever strokes, draftStroke, or canvas size changes
+  // Redraw whiteboard canvas whenever strokes, draftStroke, or canvas size changes.
+  // Kích thước backing theo layout size (clientWidth/Height, không bị transform zoom nhân lên)
+  // để độ dày nét là board-space nhất quán ở mọi mức zoom; backing được cap để không phình theo zoom.
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const rect = canvas.getBoundingClientRect()
-    if (rect.width === 0 || rect.height === 0) return
+    const layoutWidth = canvas.clientWidth
+    const layoutHeight = canvas.clientHeight
+    if (layoutWidth === 0 || layoutHeight === 0) return
 
     const dpr = window.devicePixelRatio || 1
-    const targetWidth = Math.round(rect.width * dpr)
-    const targetHeight = Math.round(rect.height * dpr)
+    const backingScale = Math.min(dpr, 4096 / layoutWidth, 4096 / layoutHeight)
+    const targetWidth = Math.round(layoutWidth * backingScale)
+    const targetHeight = Math.round(layoutHeight * backingScale)
     if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
       canvas.width = targetWidth
       canvas.height = targetHeight
@@ -535,14 +539,14 @@ export function Classroom({
 
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.clearRect(0, 0, rect.width, rect.height)
+    ctx.setTransform(backingScale, 0, 0, backingScale, 0, 0)
+    ctx.clearRect(0, 0, layoutWidth, layoutHeight)
 
     for (const stroke of currentStrokes) {
-      renderStroke(ctx, stroke, rect.width, rect.height)
+      renderStroke(ctx, stroke, layoutWidth, layoutHeight)
     }
     if (draftStroke) {
-      renderStroke(ctx, draftStroke, rect.width, rect.height)
+      renderStroke(ctx, draftStroke, layoutWidth, layoutHeight)
     }
   }, [currentStrokes, draftStroke])
 
@@ -566,18 +570,29 @@ export function Classroom({
     return { x, y }
   }
 
-  const clampPan = useCallback((nextPan: { x: number; y: number }, nextZoom: number) => {
-    const wrap = boardWrapRef.current
-    const board = boardCanvasRef.current
-    if (!wrap || !board || nextZoom <= 100) return { x: 0, y: 0 }
-    const scale = nextZoom / 100
-    const maxX = Math.max(0, (board.offsetWidth * scale - wrap.clientWidth) / 2 + 48)
-    const maxY = Math.max(0, (board.offsetHeight * scale - wrap.clientHeight) / 2 + 48)
-    return {
-      x: Math.min(maxX, Math.max(-maxX, nextPan.x)),
-      y: Math.min(maxY, Math.max(-maxY, nextPan.y)),
-    }
-  }, [])
+  const clampPan = useCallback(
+    (nextPan: { x: number; y: number }, nextZoom: number, currentPan: { x: number; y: number } = { x: 0, y: 0 }) => {
+      const wrap = boardWrapRef.current
+      const board = boardCanvasRef.current
+      if (!wrap || !board || nextZoom <= 100) return { x: 0, y: 0 }
+      const scale = nextZoom / 100
+      const maxX = Math.max(48, (board.offsetWidth * scale - wrap.clientWidth) / 2 + 48)
+      const maxY = Math.max(48, (board.offsetHeight * scale - wrap.clientHeight) / 2 + 48)
+      // Tâm layout của bảng lệch khỏi tâm wrap (padding trên/dưới không đối xứng):
+      // suy khoảng pan hợp lệ từ tâm thực của bảng thay vì giả định hai tâm trùng nhau.
+      const boardRect = board.getBoundingClientRect()
+      const wrapRect = wrap.getBoundingClientRect()
+      const layoutCenterRelX =
+        boardRect.left + boardRect.width / 2 - currentPan.x - (wrapRect.left + wrapRect.width / 2)
+      const layoutCenterRelY =
+        boardRect.top + boardRect.height / 2 - currentPan.y - (wrapRect.top + wrapRect.height / 2)
+      return {
+        x: Math.min(-layoutCenterRelX + maxX, Math.max(-layoutCenterRelX - maxX, nextPan.x)),
+        y: Math.min(-layoutCenterRelY + maxY, Math.max(-layoutCenterRelY - maxY, nextPan.y)),
+      }
+    },
+    [],
+  )
 
   const applyZoom = useCallback(
     (requested: number, cursor?: { x: number; y: number }) => {
@@ -585,14 +600,17 @@ export function Classroom({
       setZoom(nextZoom)
       setPan((prevPan) => {
         if (nextZoom <= 100) return { x: 0, y: 0 }
-        if (!cursor) return clampPan(prevPan, nextZoom)
+        if (!cursor) return clampPan(prevPan, nextZoom, prevPan)
         const ratio = nextZoom / zoom
+        // cursor là độ lệch từ tâm hiện tại của bảng; giữ điểm dưới con trỏ cố định:
+        // pan mới = pan cũ + cursor × (1 − ratio).
         return clampPan(
           {
-            x: cursor.x - (cursor.x - prevPan.x) * ratio,
-            y: cursor.y - (cursor.y - prevPan.y) * ratio,
+            x: prevPan.x + cursor.x * (1 - ratio),
+            y: prevPan.y + cursor.y * (1 - ratio),
           },
           nextZoom,
+          prevPan,
         )
       })
     },
@@ -615,21 +633,24 @@ export function Classroom({
   }, [applyZoom])
 
   // Ctrl+chuột lăn để zoom tại con trỏ (đăng ký non-passive để chặn zoom mặc định của trình duyệt).
+  // Lắng nghe ở window để không phụ thuộc thời điểm .board-wrap mount (phòng vào qua sessionId=null
+  // mount bảng muộn); chỉ xử lý khi con trỏ nằm trong vùng bảng.
   useEffect(() => {
-    const wrap = boardWrapRef.current
-    if (!wrap) return
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return
+      const wrap = boardWrapRef.current
+      const board = boardCanvasRef.current
+      if (!wrap || !board || !wrap.contains(event.target as Node)) return
       event.preventDefault()
-      const rect = wrap.getBoundingClientRect()
+      const rect = board.getBoundingClientRect()
       const cursor = {
         x: event.clientX - (rect.left + rect.width / 2),
         y: event.clientY - (rect.top + rect.height / 2),
       }
       applyZoom(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1), cursor)
     }
-    wrap.addEventListener('wheel', onWheel, { passive: false })
-    return () => wrap.removeEventListener('wheel', onWheel)
+    window.addEventListener('wheel', onWheel, { passive: false })
+    return () => window.removeEventListener('wheel', onWheel)
   }, [applyZoom, zoom])
 
   const canPanBoard = zoom > 100 && (!isStaff || tool === 'select')
@@ -654,6 +675,7 @@ export function Classroom({
       clampPan(
         { x: drag.originX + (event.clientX - drag.startX), y: drag.originY + (event.clientY - drag.startY) },
         zoom,
+        pan,
       ),
     )
   }
