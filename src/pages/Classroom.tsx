@@ -44,6 +44,10 @@ interface Stroke {
   points: NormalizedPoint[]
 }
 
+const ZOOM_LEVELS = [50, 75, 100, 125, 150, 200, 300]
+const ZOOM_MIN = 25
+const ZOOM_MAX = 400
+
 const BOARD_COLORS = [
   { value: '#0037b0', label: 'Xanh cobalt' },
   { value: '#ba1a1a', label: 'Đỏ' },
@@ -311,13 +315,24 @@ export function Classroom({
   const [strokesBySlide, setStrokesBySlide] = useState<Record<number, Stroke[]>>({})
   const [redoBySlide, setRedoBySlide] = useState<Record<number, Stroke[]>>({})
   const [draftStroke, setDraftStroke] = useState<Stroke | null>(null)
+  const [zoom, setZoom] = useState(100)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
 
   const classroomRef = useRef<HTMLDivElement>(null)
+  const boardWrapRef = useRef<HTMLDivElement>(null)
+  const boardCanvasRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const chatListRef = useRef<HTMLDivElement>(null)
   const joinedSessionRef = useRef<string | number | null>(null)
   const leftExplicitlyRef = useRef(false)
   const drawingPointerIdRef = useRef<number | null>(null)
+  const panDragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    originX: number
+    originY: number
+  } | null>(null)
 
   const slide = SLIDES[slideIndex]
   const currentStrokes = useMemo(
@@ -549,6 +564,106 @@ export function Classroom({
     const y =
       rect.height > 0 ? Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) : 0
     return { x, y }
+  }
+
+  const clampPan = useCallback((nextPan: { x: number; y: number }, nextZoom: number) => {
+    const wrap = boardWrapRef.current
+    const board = boardCanvasRef.current
+    if (!wrap || !board || nextZoom <= 100) return { x: 0, y: 0 }
+    const scale = nextZoom / 100
+    const maxX = Math.max(0, (board.offsetWidth * scale - wrap.clientWidth) / 2 + 48)
+    const maxY = Math.max(0, (board.offsetHeight * scale - wrap.clientHeight) / 2 + 48)
+    return {
+      x: Math.min(maxX, Math.max(-maxX, nextPan.x)),
+      y: Math.min(maxY, Math.max(-maxY, nextPan.y)),
+    }
+  }, [])
+
+  const applyZoom = useCallback(
+    (requested: number, cursor?: { x: number; y: number }) => {
+      const nextZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(requested)))
+      setZoom(nextZoom)
+      setPan((prevPan) => {
+        if (nextZoom <= 100) return { x: 0, y: 0 }
+        if (!cursor) return clampPan(prevPan, nextZoom)
+        const ratio = nextZoom / zoom
+        return clampPan(
+          {
+            x: cursor.x - (cursor.x - prevPan.x) * ratio,
+            y: cursor.y - (cursor.y - prevPan.y) * ratio,
+          },
+          nextZoom,
+        )
+      })
+    },
+    [clampPan, zoom],
+  )
+
+  const stepZoom = useCallback(
+    (direction: 1 | -1) => {
+      const next =
+        direction > 0
+          ? (ZOOM_LEVELS.find((level) => level > zoom) ?? ZOOM_LEVELS[ZOOM_LEVELS.length - 1])
+          : ([...ZOOM_LEVELS].reverse().find((level) => level < zoom) ?? ZOOM_LEVELS[0])
+      applyZoom(next)
+    },
+    [applyZoom, zoom],
+  )
+
+  const resetZoom = useCallback(() => {
+    applyZoom(100)
+  }, [applyZoom])
+
+  // Ctrl+chuột lăn để zoom tại con trỏ (đăng ký non-passive để chặn zoom mặc định của trình duyệt).
+  useEffect(() => {
+    const wrap = boardWrapRef.current
+    if (!wrap) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      const rect = wrap.getBoundingClientRect()
+      const cursor = {
+        x: event.clientX - (rect.left + rect.width / 2),
+        y: event.clientY - (rect.top + rect.height / 2),
+      }
+      applyZoom(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1), cursor)
+    }
+    wrap.addEventListener('wheel', onWheel, { passive: false })
+    return () => wrap.removeEventListener('wheel', onWheel)
+  }, [applyZoom, zoom])
+
+  const canPanBoard = zoom > 100 && (!isStaff || tool === 'select')
+
+  const handleBoardPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!canPanBoard) return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    panDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: pan.x,
+      originY: pan.y,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const handleBoardPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = panDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    setPan(
+      clampPan(
+        { x: drag.originX + (event.clientX - drag.startX), y: drag.originY + (event.clientY - drag.startY) },
+        zoom,
+      ),
+    )
+  }
+
+  const finishBoardPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (panDragRef.current?.pointerId !== event.pointerId) return
+    panDragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
   }
 
   const handleCanvasPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -1134,6 +1249,37 @@ export function Classroom({
               </span>
             </div>
             <div className="stage-toolbar-right">
+              <div className="board-zoom-controls" aria-label="Thu phóng bảng trắng">
+                <button
+                  type="button"
+                  className="stage-small-button board-zoom-button"
+                  onClick={() => stepZoom(-1)}
+                  disabled={zoom <= 50}
+                  aria-label="Thu nhỏ bảng trắng"
+                  title="Thu nhỏ bảng trắng"
+                >
+                  <Icon name="zoom_out" size={15}  />
+                </button>
+                <button
+                  type="button"
+                  className="stage-small-button board-zoom-label"
+                  onClick={resetZoom}
+                  aria-label="Đặt lại mức zoom 100%"
+                  title="Đặt lại mức zoom 100%"
+                >
+                  {Math.round(zoom)}%
+                </button>
+                <button
+                  type="button"
+                  className="stage-small-button board-zoom-button"
+                  onClick={() => stepZoom(1)}
+                  disabled={zoom >= 300}
+                  aria-label="Phóng to bảng trắng"
+                  title="Phóng to bảng trắng"
+                >
+                  <Icon name="zoom_in" size={15}  />
+                </button>
+              </div>
               <span className="stage-page">
                 Trang {slideIndex + 1} / {SLIDES.length}
               </span>
@@ -1178,12 +1324,18 @@ export function Classroom({
             </div>
           </div>
 
-          <div className="board-wrap">
+          <div className="board-wrap" ref={boardWrapRef}>
             <div
+              ref={boardCanvasRef}
               className={`board-canvas tool-${isStaff ? tool : 'select'}`}
+              style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom / 100})` }}
               tabIndex={0}
               role="region"
-              aria-label={`Slide ${slideIndex + 1} trên ${SLIDES.length}: ${slide.title}. Dùng phím mũi tên trái hoặc phải để chuyển slide.`}
+              aria-label={`Slide ${slideIndex + 1} trên ${SLIDES.length}: ${slide.title}. Dùng phím mũi tên trái hoặc phải để chuyển slide. Phím cộng/trừ để phóng/thu bảng trắng, phím 0 để đặt lại 100%.`}
+              onPointerDown={handleBoardPointerDown}
+              onPointerMove={handleBoardPointerMove}
+              onPointerUp={finishBoardPan}
+              onPointerCancel={finishBoardPan}
               onKeyDown={(event) => {
                 if (event.key === 'ArrowRight') {
                   event.preventDefault()
@@ -1192,6 +1344,18 @@ export function Classroom({
                 if (event.key === 'ArrowLeft') {
                   event.preventDefault()
                   setSlideIndex((value) => Math.max(value - 1, 0))
+                }
+                if (event.key === '+' || event.key === '=') {
+                  event.preventDefault()
+                  stepZoom(1)
+                }
+                if (event.key === '-') {
+                  event.preventDefault()
+                  stepZoom(-1)
+                }
+                if (event.key === '0') {
+                  event.preventDefault()
+                  resetZoom()
                 }
               }}
             >
