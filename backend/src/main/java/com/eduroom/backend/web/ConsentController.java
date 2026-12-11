@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -66,5 +67,11 @@ public class ConsentController {
     @Operation(summary = "Các đồng thuận của tôi")
     public List<ConsentService.ConsentDto> mine() {
         return consentService.mine(CurrentUser.require());
+    }
+
+    @GetMapping("/organization/{id}")
+    @Operation(summary = "Danh sách đồng thuận của một tổ chức (org-ADMIN của tổ chức hoặc ADMIN hệ thống)")
+    public List<ConsentService.ConsentDto> byOrganization(@PathVariable long id) {
+        return consentService.listByOrganization(id, CurrentUser.require());
     }
 }

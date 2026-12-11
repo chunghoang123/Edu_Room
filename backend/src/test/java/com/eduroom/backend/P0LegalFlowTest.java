@@ -478,6 +478,115 @@ class P0LegalFlowTest {
                 .andExpect(jsonPath("$.count").value(0));
     }
 
+    @Test
+    void orgConsentList_onlyOrgAdminOfThatOrg() throws Exception {
+        String teacherToken = registerTeacher("p0.orgconsent.teacher@eduroom.vn");
+        String orgId = firstOrgId(teacherToken);
+        String classId = createClass(teacherToken, orgId, "Lớp Consent Org");
+        String studentId = registerStudent("p0.orgconsent.student@eduroom.vn", "2008-01-01");
+        addMember(teacherToken, orgId, "p0.orgconsent.student@eduroom.vn", "STUDENT");
+        enroll(teacherToken, classId, studentId);
+        String studentToken = login("p0.orgconsent.student@eduroom.vn", "Student123!");
+
+        // myStatus của org-ADMIN đang ACTIVE phải xuất hiện trong /organizations/mine
+        mockMvc.perform(get("/api/organizations/mine")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].myRole").value("ADMIN"))
+                .andExpect(jsonPath("$[0].myStatus").value("ACTIVE"));
+
+        // Học sinh tự đồng thuận toàn cục (org suy ra là org đầu tiên của học sinh = org này)
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"RECORDING\",\"granted\":true}"))
+                .andExpect(status().isCreated());
+
+        // Org-ADMIN của tổ chức xem được danh sách consent của tổ chức
+        mockMvc.perform(get("/api/consents/organization/" + orgId)
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId == " + studentId + ")].organizationId")
+                        .value(org.hamcrest.Matchers.contains(Integer.parseInt(orgId))));
+
+        // Giáo viên của tổ chức khác và chính học sinh đều bị 403
+        String otherTeacherToken = registerTeacher("p0.orgconsent.other@eduroom.vn");
+        mockMvc.perform(get("/api/consents/organization/" + orgId)
+                        .header("Authorization", "Bearer " + otherTeacherToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/consents/organization/" + orgId)
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+
+        // Global ADMIN xem được mọi tổ chức
+        String adminToken = login("admin@eduroom.vn", "Admin123!");
+        mockMvc.perform(get("/api/consents/organization/" + orgId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void auditByOrg_permissions() throws Exception {
+        String teacherToken = registerTeacher("p0.auditorg.teacher@eduroom.vn");
+        String orgId = firstOrgId(teacherToken);
+        String otherToken = registerTeacher("p0.auditorg.other@eduroom.vn");
+
+        // Org-ADMIN đọc audit đúng tổ chức của mình (nội dung dòng kiểm ở Task 2)
+        mockMvc.perform(get("/api/audit-logs?organizationId=" + orgId)
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk());
+
+        // Org-ADMIN của tổ chức khác bị 403; không truyền organizationId cũng bị 403
+        mockMvc.perform(get("/api/audit-logs?organizationId=" + orgId)
+                        .header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/audit-logs")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+
+        // Global ADMIN đọc không lọc vẫn được
+        String adminToken = login("admin@eduroom.vn", "Admin123!");
+        mockMvc.perform(get("/api/audit-logs")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void consentOnBehalf_multiOrgLandsInChosenOrg() throws Exception {
+        // Tổ chức V (tổ chức đầu tiên của học sinh) và tổ chức B (nơi org-admin ghi hộ)
+        String victimTeacherToken = registerTeacher("p0.multorg.v@eduroom.vn");
+        String victimOrgId = firstOrgId(victimTeacherToken);
+        String studentId = registerStudent("p0.multorg.student@eduroom.vn", "2008-01-01");
+        addMember(victimTeacherToken, victimOrgId, "p0.multorg.student@eduroom.vn", "STUDENT");
+
+        String orgBTeacherToken = registerTeacher("p0.multorg.b@eduroom.vn");
+        String orgBId = firstOrgId(orgBTeacherToken);
+        addMember(orgBTeacherToken, orgBId, "p0.multorg.student@eduroom.vn", "STUDENT");
+
+        // Org-ADMIN của B ghi hộ với organizationId=B: consent phải rơi vào B dù B không phải tổ chức đầu tiên của học sinh
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + orgBTeacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"subjectUserId\":" + studentId
+                                + ",\"organizationId\":" + orgBId
+                                + ",\"purpose\":\"RECORDING\",\"granted\":true,\"givenBy\":\"GUARDIAN\","
+                                + "\"guardianName\":\"Phụ huynh B\",\"guardianContact\":\"0900000000\","
+                                + "\"childAssent\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.organizationId").value(Integer.parseInt(orgBId)));
+
+        // Danh sách consent của B chứa dòng này; của V không chứa
+        mockMvc.perform(get("/api/consents/organization/" + orgBId)
+                        .header("Authorization", "Bearer " + orgBTeacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId == " + studentId + ")].organizationId")
+                        .value(org.hamcrest.Matchers.contains(Integer.parseInt(orgBId))));
+        mockMvc.perform(get("/api/consents/organization/" + victimOrgId)
+                        .header("Authorization", "Bearer " + victimTeacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId == " + studentId + ")]").value(org.hamcrest.Matchers.empty()));
+    }
+
     private static String guardianBody(String subjectUserId, boolean childAssent) {
         String subject = subjectUserId == null ? "" : "\"subjectUserId\":" + subjectUserId + ",";
         return "{" + subject + "\"purpose\":\"RECORDING\",\"granted\":true,\"givenBy\":\"GUARDIAN\","

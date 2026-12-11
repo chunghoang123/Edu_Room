@@ -83,7 +83,7 @@ public class ConsentService {
             requireParticipant(session, subject.getId());
         }
 
-        Organization organization = resolveOrganization(command, session, subject);
+        Organization organization = resolveOrganization(command, session, subject, onBehalf, me);
 
         if (onBehalf) {
             if (organization == null
@@ -146,13 +146,26 @@ public class ConsentService {
                 .toList();
     }
 
+    /** Danh sách consent thuộc một tổ chức cho trang quản trị tổ chức: chỉ global ADMIN hoặc org-ADMIN ACTIVE của tổ chức đó. */
+    @Transactional(readOnly = true)
+    public List<ConsentDto> listByOrganization(long orgId, AppUserPrincipal me) {
+        if (!me.isAdmin() && !organizationService.isOrgAdmin(orgId, me)) {
+            throw ApiException.forbidden("Chỉ quản trị viên tổ chức mới xem được danh sách đồng thuận của tổ chức");
+        }
+        return consentRepository.findByOrganizationIdOrderByDecidedAtDesc(orgId).stream()
+                .limit(200)
+                .map(this::toDto)
+                .toList();
+    }
+
     /**
      * Tổ chức của consent luôn suy từ máy chủ: tổ chức của lớp thuộc buổi học, hoặc tổ chức
      * ACTIVE đầu tiên của chủ thể. {@code organizationId} do client gửi không được tin tưởng:
      * nếu lệch tổ chức đã suy ra thì từ chối, để không thể giả mạo tổ chức của mình khi ghi hộ
      * hay qua cổng AI theo tổ chức của buổi học.
      */
-    private Organization resolveOrganization(CreateConsentCommand command, ClassSession session, User subject) {
+    private Organization resolveOrganization(CreateConsentCommand command, ClassSession session, User subject,
+                                             boolean onBehalf, AppUserPrincipal caller) {
         Organization derived = null;
         if (session != null && session.getSchoolClass().getOrganization() != null) {
             derived = session.getSchoolClass().getOrganization();
@@ -166,6 +179,15 @@ public class ConsentService {
         }
         if (command.organizationId() != null) {
             if (derived != null && !derived.getId().equals(command.organizationId())) {
+                // Ngoại lệ ghi hộ đa tổ chức: chấp nhận tổ chức client chọn nếu caller là org-ADMIN
+                // của tổ chức đó và chủ thể là thành viên của tổ chức (đã chứng minh qua onBehalf check ở create()).
+                if (onBehalf) {
+                    Organization candidate = organizationService.loadOrg(command.organizationId());
+                    if ((caller.isAdmin() || organizationService.isOrgAdmin(candidate.getId(), caller))
+                            && organizationService.isTenantMember(candidate.getId(), subject.getId())) {
+                        return candidate;
+                    }
+                }
                 throw ApiException.badRequest("ORGANIZATION_MISMATCH",
                         "Tổ chức không khớp với tổ chức của buổi học/chủ thể");
             }

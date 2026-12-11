@@ -63,7 +63,7 @@ public class OrganizationService {
     public record OrgDto(Long id, String name, String slug, String type, String description,
                          long memberCount, long classCount, String myRole, boolean enabled,
                          String timezone, boolean allowRecording, boolean allowAi,
-                         int recordingRetentionDays) {
+                         int recordingRetentionDays, String myStatus) {
     }
 
     public record MemberDto(Long userId, String email, String fullName, String role, String status,
@@ -398,6 +398,9 @@ public class OrganizationService {
         String myRole = me.isAdmin() ? "ADMIN" : membership(organization.getId(), me)
                 .map(member -> member.getRole().name())
                 .orElse(null);
+        String myStatus = membership(organization.getId(), me)
+                .map(member -> member.getStatus().name())
+                .orElse(null);
         // Hàng cũ trước khi có các cột mới: fallback về mặc định an toàn thay vì trả null/0 ra ngoài.
         String timezone = organization.getTimezone() == null || organization.getTimezone().isBlank()
                 ? "Asia/Ho_Chi_Minh" : organization.getTimezone();
@@ -407,7 +410,7 @@ public class OrganizationService {
                 organization.getType().name(), organization.getDescription(), memberCount, classCount,
                 // Hàng cũ chưa backfill (null) coi như chưa tắt tính năng, giống giá trị mặc định khi tạo mới.
                 myRole, organization.isEnabled(), timezone, !Boolean.FALSE.equals(organization.isAllowRecording()),
-                !Boolean.FALSE.equals(organization.isAllowAi()), retention);
+                !Boolean.FALSE.equals(organization.isAllowAi()), retention, myStatus);
     }
 
     private MemberDto toMemberDto(OrgMember member) {
