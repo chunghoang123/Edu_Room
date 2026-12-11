@@ -110,11 +110,21 @@ public class ConsentService {
             validateGuardianConsent(subject, givenBy, command, guardianUser);
         }
 
-        Optional<Consent> existing = session == null
-                ? consentRepository.findFirstByUserIdAndPurposeAndSessionIsNullOrderByDecidedAtDesc(
-                        subject.getId(), purpose)
-                : consentRepository.findFirstByUserIdAndSessionIdAndPurposeOrderByDecidedAtDesc(
-                        subject.getId(), session.getId(), purpose);
+        // Bản ghi toàn cục (session=null) được tách theo tổ chức: cùng học sinh thuộc nhiều tổ chức
+        // có consent riêng ở từng tổ chức, ghi hộ/thu hồi ở tổ chức này không ghi đè tổ chức khác.
+        Optional<Consent> existing;
+        if (session != null) {
+            existing = consentRepository.findFirstByUserIdAndSessionIdAndPurposeOrderByDecidedAtDesc(
+                    subject.getId(), session.getId(), purpose);
+        } else if (organization != null) {
+            existing = consentRepository
+                    .findFirstByUserIdAndOrganizationIdAndPurposeAndSessionIsNullOrderByDecidedAtDesc(
+                            subject.getId(), organization.getId(), purpose);
+        } else {
+            existing = consentRepository
+                    .findFirstByUserIdAndPurposeAndSessionIsNullAndOrganizationIsNullOrderByDecidedAtDesc(
+                            subject.getId(), purpose);
+        }
         Consent consent = existing.orElseGet(Consent::new);
         consent.setUser(subject);
         consent.setSession(session);
@@ -179,9 +189,11 @@ public class ConsentService {
         }
         if (command.organizationId() != null) {
             if (derived != null && !derived.getId().equals(command.organizationId())) {
-                // Ngoại lệ ghi hộ đa tổ chức: chấp nhận tổ chức client chọn nếu caller là org-ADMIN
-                // của tổ chức đó và chủ thể là thành viên của tổ chức (đã chứng minh qua onBehalf check ở create()).
-                if (onBehalf) {
+                // Ngoại lệ ghi hộ đa tổ chức chỉ áp dụng cho consent toàn cục (không gắn buổi học):
+                // chấp nhận tổ chức client chọn nếu caller là org-ADMIN của tổ chức đó và chủ thể là
+                // thành viên của tổ chức. Có session thì tổ chức của buổi học luôn thắng (chống giả mạo
+                // cổng theo tổ chức của buổi, ví dụ allowAi), kể cả khi ghi hộ.
+                if (onBehalf && session == null) {
                     Organization candidate = organizationService.loadOrg(command.organizationId());
                     if ((caller.isAdmin() || organizationService.isOrgAdmin(candidate.getId(), caller))
                             && organizationService.isTenantMember(candidate.getId(), subject.getId())) {

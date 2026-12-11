@@ -20,4 +20,10 @@ public interface ConsentRepository extends JpaRepository<Consent, Long> {
 
     Optional<Consent> findFirstByUserIdAndPurposeAndSessionIsNullOrderByDecidedAtDesc(
             Long userId, String purpose);
+
+    Optional<Consent> findFirstByUserIdAndOrganizationIdAndPurposeAndSessionIsNullOrderByDecidedAtDesc(
+            Long userId, Long organizationId, String purpose);
+
+    Optional<Consent> findFirstByUserIdAndPurposeAndSessionIsNullAndOrganizationIsNullOrderByDecidedAtDesc(
+            Long userId, String purpose);
 }
