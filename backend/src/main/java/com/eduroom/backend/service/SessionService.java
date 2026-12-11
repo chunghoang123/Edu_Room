@@ -141,7 +141,7 @@ public class SessionService {
         session.setStatus(ClassSession.SessionStatus.SCHEDULED);
         session.setRecording(false);
         sessionRepository.save(session);
-        auditService.logById(me.userId(), "SESSION_CREATED", "Session", session.getId(), session.getTitle());
+        auditService.record(me.userId(), orgIdOf(session.getSchoolClass()), "SESSION_CREATED", "Session", session.getId(), session.getTitle());
         notificationService.notifyStudents(me, schoolClass.getOrganization(), enrolledStudents(schoolClass.getId()),
                 "SESSION_CREATED", "Buổi học mới", session.getTitle(), "Session", session.getId());
         return toDto(session);
@@ -161,7 +161,7 @@ public class SessionService {
         session.setStatus(ClassSession.SessionStatus.LIVE);
         session.setStartedAt(LocalDateTime.now());
         sessionRepository.save(session);
-        auditService.logById(me.userId(), "SESSION_STARTED", "Session", session.getId(),
+        auditService.record(me.userId(), orgIdOf(session.getSchoolClass()), "SESSION_STARTED", "Session", session.getId(),
                 session.isRecording() ? "recording=on" : "recording=off");
         return toDto(session);
     }
@@ -173,7 +173,7 @@ public class SessionService {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATE", "Buổi học chưa bắt đầu");
         }
         closeSession(session, LocalDateTime.now());
-        auditService.logById(me.userId(), "SESSION_ENDED", "Session", session.getId(), session.getTitle());
+        auditService.record(me.userId(), orgIdOf(session.getSchoolClass()), "SESSION_ENDED", "Session", session.getId(), session.getTitle());
         return toDto(session);
     }
 
@@ -187,7 +187,7 @@ public class SessionService {
         }
         session.setStatus(ClassSession.SessionStatus.CANCELLED);
         sessionRepository.save(session);
-        auditService.logById(me.userId(), "SESSION_CANCELLED", "Session", session.getId(), session.getTitle());
+        auditService.record(me.userId(), orgIdOf(session.getSchoolClass()), "SESSION_CANCELLED", "Session", session.getId(), session.getTitle());
         notificationService.notifyStudents(me, session.getSchoolClass().getOrganization(),
                 enrolledStudents(session.getSchoolClass().getId()),
                 "SESSION_CANCELLED", "Buổi học đã hủy", session.getTitle(), "Session", session.getId());
@@ -277,7 +277,7 @@ public class SessionService {
             closeAttendance(attendance, LocalDateTime.now());
         }
         attendanceRepository.save(attendance);
-        auditService.logById(me.userId(), "ATTENDANCE_MARKED", "Session", sessionId,
+        auditService.record(me.userId(), orgIdOf(session.getSchoolClass()), "ATTENDANCE_MARKED", "Session", sessionId,
                 user.getEmail() + " → " + status);
         return toAttendanceDto(attendance);
     }
@@ -498,5 +498,10 @@ public class SessionService {
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    private static Long orgIdOf(com.eduroom.backend.domain.SchoolClass schoolClass) {
+        return schoolClass == null || schoolClass.getOrganization() == null
+                ? null : schoolClass.getOrganization().getId();
     }
 }

@@ -152,6 +152,7 @@ public class DataInitializer implements ApplicationRunner {
         User lanPhuong = saveUser("lan.phuong@eduroom.vn", "Teacher123!", "Cô Lan Phương", User.Role.TEACHER);
         User ducHuy = saveUser("duc.huy@eduroom.vn", "Teacher123!", "Thầy Đức Huy", User.Role.TEACHER);
         User parentMinh = saveUser("parent.minh@eduroom.vn", "Parent123!", "Phụ huynh Minh Anh", User.Role.PARENT);
+        User assistant = saveUser("assistant@eduroom.vn", "Assistant123!", "Trợ giảng EduRoom", User.Role.ASSISTANT);
 
         String[] studentNames = {
                 "Nguyễn Minh Anh", "Trần Bảo Long", "Lê Khánh Linh", "Phạm Gia Huy", "Đỗ Thu Trang",
@@ -171,9 +172,12 @@ public class DataInitializer implements ApplicationRunner {
                 Organization.Type.SCHOOL, "Tổ chức mẫu dùng cho môi trường phát triển và kiểm thử.");
         organizationRepository.save(demoOrg);
         saveOrgMember(demoOrg, admin, OrgMember.Role.ADMIN);
-        for (User teacher : List.of(chung, maiAnh, thuHa, minhQuan, lanPhuong, ducHuy)) {
+        // Mai Anh là org-ADMIN của tổ chức demo để demo được trang quản trị tổ chức.
+        saveOrgMember(demoOrg, maiAnh, OrgMember.Role.ADMIN);
+        for (User teacher : List.of(chung, thuHa, minhQuan, lanPhuong, ducHuy)) {
             saveOrgMember(demoOrg, teacher, OrgMember.Role.TEACHER);
         }
+        saveOrgMember(demoOrg, assistant, OrgMember.Role.ASSISTANT);
         saveOrgMember(demoOrg, parentMinh, OrgMember.Role.PARENT);
         for (User student : students) {
             saveOrgMember(demoOrg, student, OrgMember.Role.STUDENT);
@@ -420,6 +424,19 @@ public class DataInitializer implements ApplicationRunner {
                 attendanceRepository.save(attendance);
             }
         }
+
+        // Backfill idempotent cho DB cũ: Mai Anh là org-ADMIN demo; đảm bảo có tài khoản trợ giảng mẫu.
+        userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull("mai.anh@eduroom.vn").ifPresent(maiAnh ->
+                orgMemberRepository.findByOrganizationIdAndUserIdAndDeletedAtIsNull(organization.getId(), maiAnh.getId())
+                        .ifPresentOrElse(member -> {
+                            if (member.getRole() != OrgMember.Role.ADMIN) {
+                                member.setRole(OrgMember.Role.ADMIN);
+                                orgMemberRepository.save(member);
+                            }
+                        }, () -> saveOrgMember(organization, maiAnh, OrgMember.Role.ADMIN)));
+        User assistant = userRepository.findByEmailIgnoreCaseAndDeletedAtIsNull("assistant@eduroom.vn")
+                .orElseGet(() -> saveUser("assistant@eduroom.vn", "Assistant123!", "Trợ giảng EduRoom", User.Role.ASSISTANT));
+        saveOrgMember(organization, assistant, OrgMember.Role.ASSISTANT);
     }
 
     private void saveOrgMember(Organization organization, User user, OrgMember.Role role) {

@@ -27,6 +27,9 @@ class P0LegalFlowTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private com.eduroom.backend.config.DataInitializer dataInitializer;
+
     @Test
     void registerStudent_withoutDateOfBirth_rejected() throws Exception {
         mockMvc.perform(post("/api/auth/register")
@@ -585,6 +588,85 @@ class P0LegalFlowTest {
                         .header("Authorization", "Bearer " + victimTeacherToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.userId == " + studentId + ")]").value(org.hamcrest.Matchers.empty()));
+    }
+
+    @Test
+    void auditRows_carryOrganizationId() throws Exception {
+        String teacherToken = registerTeacher("p0.auditrows.teacher@eduroom.vn");
+        String orgId = firstOrgId(teacherToken);
+        String classId = createClass(teacherToken, orgId, "Lớp Audit Org");
+        String studentId = registerStudent("p0.auditrows.student@eduroom.vn", "2008-01-01");
+        addMember(teacherToken, orgId, "p0.auditrows.student@eduroom.vn", "STUDENT");
+        enroll(teacherToken, classId, studentId);
+        String studentToken = login("p0.auditrows.student@eduroom.vn", "Student123!");
+
+        // settings + buổi học + bài tập + consent đều thuộc tổ chức -> audit theo org phải chứa các action này
+        mockMvc.perform(patch("/api/organizations/" + orgId + "/settings")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"allowAi\":false}"))
+                .andExpect(status().isOk());
+        String sessionId = createSession(teacherToken, classId, "Buổi audit", 9);
+        String dueAt = java.time.LocalDateTime.now().plusDays(2).withNano(0).toString();
+        mockMvc.perform(post("/api/assignments")
+                        .header("Authorization", "Bearer " + teacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"classId\":" + classId + ",\"title\":\"Bài audit\","
+                                + "\"type\":\"Tự luận\",\"dueAt\":\"" + dueAt + "\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/consents")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"purpose\":\"RECORDING\",\"granted\":true}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/audit-logs?organizationId=" + orgId + "&size=100")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.action == 'ORG_SETTINGS_UPDATED')]")
+                        .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.empty())))
+                .andExpect(jsonPath("$[?(@.action == 'CLASS_CREATED')]")
+                        .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.empty())))
+                .andExpect(jsonPath("$[?(@.action == 'SESSION_CREATED')]")
+                        .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.empty())))
+                .andExpect(jsonPath("$[?(@.action == 'ASSIGNMENT_CREATED')]")
+                        .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.empty())))
+                .andExpect(jsonPath("$[?(@.action == 'CONSENT_GRANTED')]")
+                        .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.empty())));
+    }
+
+    @Test
+    void seedBackfill_orgAdminAndAssistantExistAndIdempotent() throws Exception {
+        // Mai Anh là org-ADMIN ACTIVE của tổ chức demo qua dữ liệu mẫu (kể cả DB cũ được backfill khi khởi động)
+        String maiAnhToken = login("mai.anh@eduroom.vn", "Teacher123!");
+        MvcResult mine = mockMvc.perform(get("/api/organizations/mine")
+                        .header("Authorization", "Bearer " + maiAnhToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String demoOrgId = extractFirst(mine.getResponse().getContentAsString(), "\"id\":(\\d+)");
+        mockMvc.perform(get("/api/organizations/mine")
+                        .header("Authorization", "Bearer " + maiAnhToken))
+                .andExpect(jsonPath("$[?(@.slug == 'eduroom-demo')].myRole")
+                        .value(org.hamcrest.Matchers.contains("ADMIN")))
+                .andExpect(jsonPath("$[?(@.slug == 'eduroom-demo')].myStatus")
+                        .value(org.hamcrest.Matchers.contains("ACTIVE")));
+
+        // Tài khoản trợ giảng mẫu đăng nhập được với role ASSISTANT
+        String assistantToken = login("assistant@eduroom.vn", "Assistant123!");
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + assistantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ASSISTANT"));
+
+        // Chạy lại seed (nhánh DB đã có dữ liệu) không nhân đôi tài khoản trợ giảng/thành viên
+        dataInitializer.run(null);
+        dataInitializer.run(null);
+        String adminToken = login("admin@eduroom.vn", "Admin123!");
+        mockMvc.perform(get("/api/organizations/" + demoOrgId + "/members")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.email == 'assistant@eduroom.vn')]")
+                        .value(org.hamcrest.Matchers.hasSize(1)));
+        login("assistant@eduroom.vn", "Assistant123!");
     }
 
     private static String guardianBody(String subjectUserId, boolean childAssent) {

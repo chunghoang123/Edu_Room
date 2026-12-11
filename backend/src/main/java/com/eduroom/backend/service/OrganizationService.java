@@ -104,7 +104,7 @@ public class OrganizationService {
         organizationRepository.save(organization);
 
         memberRepository.save(new OrgMember(organization, creator, OrgMember.Role.ADMIN, OrgMember.Status.ACTIVE));
-        auditService.log(creator, "ORG_CREATED", "Organization", organization.getId(), organization.getName());
+        auditService.record(creator, organization.getId(), "ORG_CREATED", "Organization", organization.getId(), organization.getName());
         return toDto(organization, me);
     }
 
@@ -123,7 +123,7 @@ public class OrganizationService {
         organization.setDescription("Tổ chức được tạo bởi " + user.getFullName() + ".");
         organizationRepository.save(organization);
         memberRepository.save(new OrgMember(organization, user, OrgMember.Role.ADMIN, OrgMember.Status.ACTIVE));
-        auditService.log(user, "ORG_CREATED", "Organization", organization.getId(), organization.getName());
+        auditService.record(user, organization.getId(), "ORG_CREATED", "Organization", organization.getId(), organization.getName());
         return organization;
     }
 
@@ -155,7 +155,7 @@ public class OrganizationService {
             organization.setRecordingRetentionDays(retention);
         }
         organizationRepository.save(organization);
-        auditService.logById(me.userId(), "ORG_SETTINGS_UPDATED", "Organization", organization.getId(),
+        auditService.record(me.userId(), organization.getId(), "ORG_SETTINGS_UPDATED", "Organization", organization.getId(),
                 "timezone=" + organization.getTimezone()
                         + ", allowRecording=" + organization.isAllowRecording()
                         + ", allowAi=" + organization.isAllowAi()
@@ -229,7 +229,7 @@ public class OrganizationService {
             }
         }
         memberRepository.save(member);
-        auditService.logById(me.userId(), "ORG_MEMBER_ADDED", "Organization", orgId,
+        auditService.record(me.userId(), orgId, "ORG_MEMBER_ADDED", "Organization", orgId,
                 email + " → " + role);
         return new MemberCreatedDto(toMemberDto(member), temporaryPassword);
     }
@@ -255,7 +255,7 @@ public class OrganizationService {
         }
         member.setStatus(status);
         memberRepository.save(member);
-        auditService.logById(me.userId(), "ORG_MEMBER_STATUS", "Organization", orgId,
+        auditService.record(me.userId(), orgId, "ORG_MEMBER_STATUS", "Organization", orgId,
                 userId + " → " + status);
         return toMemberDto(member);
     }
@@ -280,7 +280,7 @@ public class OrganizationService {
                 command.grade() == null ? null : command.grade().trim());
         course.setDescription(command.description());
         courseRepository.save(course);
-        auditService.logById(me.userId(), "COURSE_CREATED", "Course", course.getId(), course.getName());
+        auditService.record(me.userId(), course.getOrganization().getId(), "COURSE_CREATED", "Course", course.getId(), course.getName());
         return toCourseDto(course);
     }
 
@@ -304,7 +304,7 @@ public class OrganizationService {
             course.setStatus(parseCourseStatus(command.status()));
         }
         courseRepository.save(course);
-        auditService.logById(me.userId(), "COURSE_UPDATED", "Course", courseId, course.getName());
+        auditService.record(me.userId(), course.getOrganization().getId(), "COURSE_UPDATED", "Course", courseId, course.getName());
         return toCourseDto(course);
     }
 

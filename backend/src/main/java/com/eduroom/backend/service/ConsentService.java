@@ -132,7 +132,7 @@ public class ConsentService {
         consent.setEvidenceFileKey(blankToNull(command.evidenceFileKey()));
         consent.setPolicyVersion(isBlank(command.policyVersion()) ? "1.0" : command.policyVersion().trim());
         consentRepository.save(consent);
-        auditService.log(caller, consent.isGranted() ? "CONSENT_GRANTED" : "CONSENT_REVOKED",
+        auditService.record(caller, organization == null ? null : organization.getId(), consent.isGranted() ? "CONSENT_GRANTED" : "CONSENT_REVOKED",
                 "Consent", consent.getId(),
                 purpose + (session == null ? "" : " (session " + session.getId() + ")")
                         + (onBehalf ? " (subject " + subject.getId() + " ghi hộ bởi " + caller.getId() + ")" : ""));

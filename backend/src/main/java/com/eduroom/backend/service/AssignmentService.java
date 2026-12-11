@@ -114,7 +114,7 @@ public class AssignmentService {
         assignment.setGradesPublished(false);
         assignment.setStatus(Assignment.AssignmentStatus.OPEN);
         assignmentRepository.save(assignment);
-        auditService.logById(me.userId(), "ASSIGNMENT_CREATED", "Assignment", assignment.getId(), assignment.getTitle());
+        auditService.record(me.userId(), orgIdOf(schoolClass), "ASSIGNMENT_CREATED", "Assignment", assignment.getId(), assignment.getTitle());
         notificationService.notifyStudents(me, schoolClass.getOrganization(), enrolledStudents(schoolClass.getId()),
                 "ASSIGNMENT_CREATED", "Bài tập mới", assignment.getTitle(), "Assignment", assignment.getId());
         return toDto(assignment);
@@ -146,7 +146,7 @@ public class AssignmentService {
         submission.setContent(content.trim());
         submission.setLate(LocalDateTime.now().isAfter(assignment.getDueAt()));
         submissionRepository.save(submission);
-        auditService.log(student, submission.isLate() ? "ASSIGNMENT_SUBMITTED_LATE" : "ASSIGNMENT_SUBMITTED",
+        auditService.record(student, orgIdOf(assignment.getSchoolClass()), submission.isLate() ? "ASSIGNMENT_SUBMITTED_LATE" : "ASSIGNMENT_SUBMITTED",
                 "Assignment", assignmentId, student.getEmail());
         return toSubmissionDto(submission, false);
     }
@@ -165,7 +165,7 @@ public class AssignmentService {
         submission.setFeedback(feedback);
         submission.setGradedAt(LocalDateTime.now());
         submissionRepository.save(submission);
-        auditService.logById(me.userId(), "ASSIGNMENT_GRADED", "Submission", submissionId,
+        auditService.record(me.userId(), orgIdOf(submission.getAssignment().getSchoolClass()), "ASSIGNMENT_GRADED", "Submission", submissionId,
                 submission.getStudent().getFullName() + ": " + score + "/" + assignment.getMaxScore());
         return toSubmissionDto(submission, false);
     }
@@ -182,7 +182,7 @@ public class AssignmentService {
         classService.requireClassOwner(assignment.getSchoolClass(), me);
         assignment.setGradesPublished(published);
         assignmentRepository.save(assignment);
-        auditService.logById(me.userId(), published ? "ASSIGNMENT_GRADES_PUBLISHED" : "ASSIGNMENT_GRADES_HIDDEN",
+        auditService.record(me.userId(), orgIdOf(assignment.getSchoolClass()), published ? "ASSIGNMENT_GRADES_PUBLISHED" : "ASSIGNMENT_GRADES_HIDDEN",
                 "Assignment", assignmentId, assignment.getTitle());
         if (published) {
             notificationService.notifyStudents(me, assignment.getSchoolClass().getOrganization(),
@@ -257,5 +257,10 @@ public class AssignmentService {
     private Assignment loadActive(long assignmentId) {
         return assignmentRepository.findByIdAndDeletedAtIsNull(assignmentId)
                 .orElseThrow(() -> ApiException.notFound("Bài tập", assignmentId));
+    }
+
+    private static Long orgIdOf(com.eduroom.backend.domain.SchoolClass schoolClass) {
+        return schoolClass == null || schoolClass.getOrganization() == null
+                ? null : schoolClass.getOrganization().getId();
     }
 }

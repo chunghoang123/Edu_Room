@@ -32,6 +32,7 @@ public class PollService {
     private final ClassSessionRepository sessionRepository;
     private final ClassEnrollmentRepository enrollmentRepository;
     private final UserRepository userRepository;
+    private final ClassService classService;
     private final AuditService auditService;
 
     public PollService(PollRepository pollRepository,
@@ -40,6 +41,7 @@ public class PollService {
                        ClassSessionRepository sessionRepository,
                        ClassEnrollmentRepository enrollmentRepository,
                        UserRepository userRepository,
+                       ClassService classService,
                        AuditService auditService) {
         this.pollRepository = pollRepository;
         this.optionRepository = optionRepository;
@@ -47,6 +49,7 @@ public class PollService {
         this.sessionRepository = sessionRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.userRepository = userRepository;
+        this.classService = classService;
         this.auditService = auditService;
     }
 
@@ -80,7 +83,7 @@ public class PollService {
         for (int i = 0; i < command.options().size(); i++) {
             optionRepository.save(new PollOption(poll, i, command.options().get(i).trim()));
         }
-        auditService.log(creator, "POLL_CREATED", "Poll", poll.getId(), poll.getQuestion());
+        auditService.record(creator, orgIdOf(poll.getSession().getSchoolClass()), "POLL_CREATED", "Poll", poll.getId(), poll.getQuestion());
         return toDto(poll, me);
     }
 
@@ -101,13 +104,33 @@ public class PollService {
         }
         User student = loadUser(me.userId());
         voteRepository.save(new PollVote(poll, option, student));
-        auditService.log(student, "POLL_VOTED", "Poll", pollId, option.getText());
+        auditService.record(student, orgIdOf(poll.getSession().getSchoolClass()), "POLL_VOTED", "Poll", pollId, option.getText());
+        return toDto(poll, me);
+    }
+
+    public PollDto close(long pollId, AppUserPrincipal me) {
+        Poll poll = loadPoll(pollId);
+        classService.requireClassOwner(poll.getSession().getSchoolClass(), me);
+        if (poll.getStatus() != Poll.PollStatus.OPEN) {
+            throw new ApiException(HttpStatus.CONFLICT, "POLL_ALREADY_CLOSED", "Khảo sát đã đóng");
+        }
+        poll.setStatus(Poll.PollStatus.CLOSED);
+        pollRepository.save(poll);
+        auditService.record(me.userId(), orgIdOf(poll.getSession().getSchoolClass()), "POLL_CLOSED", "Poll", poll.getId(), poll.getQuestion());
         return toDto(poll, me);
     }
 
     @Transactional(readOnly = true)
     public PollDto get(long pollId, AppUserPrincipal me) {
-        return toDto(loadPoll(pollId), me);
+        Poll poll = loadPoll(pollId);
+        ClassSession session = poll.getSession();
+        boolean teacher = session.getSchoolClass().getTeacher().getId().equals(me.userId());
+        boolean enrolled = enrollmentRepository.existsBySchoolClassIdAndStudentId(
+                session.getSchoolClass().getId(), me.userId());
+        if (!me.isAdmin() && !teacher && !enrolled) {
+            throw ApiException.forbidden("Bạn không tham gia buổi học của khảo sát này");
+        }
+        return toDto(poll, me);
     }
 
     @Transactional(readOnly = true)
@@ -162,5 +185,10 @@ public class PollService {
         if (!me.isAdmin() && !owner) {
             throw ApiException.forbidden("Chỉ giáo viên của lớp mới tạo được khảo sát");
         }
+    }
+
+    private static Long orgIdOf(com.eduroom.backend.domain.SchoolClass schoolClass) {
+        return schoolClass == null || schoolClass.getOrganization() == null
+                ? null : schoolClass.getOrganization().getId();
     }
 }

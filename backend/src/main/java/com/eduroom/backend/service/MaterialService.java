@@ -10,6 +10,8 @@ import com.eduroom.backend.security.AppUserPrincipal;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,13 +51,24 @@ public class MaterialService {
             Material.MaterialType.OTHER, "#627266");
 
     @Transactional(readOnly = true)
-    public List<MaterialDto> list(String query, String type) {
+    public List<MaterialDto> list(AppUserPrincipal me, String query, String type) {
         Material.MaterialType parsedType = null;
         if (type != null && !type.isBlank()) {
             parsedType = parseType(type);
         }
         String q = query == null ? "" : query.trim();
-        return materialRepository.search(q, parsedType).stream().map(this::toDto).toList();
+        Set<Long> accessibleClassIds = me.isAdmin()
+                ? Set.of()
+                : classService.accessibleClasses(me).stream()
+                        .map(SchoolClass::getId)
+                        .collect(Collectors.toSet());
+        return materialRepository.search(q, parsedType).stream()
+                .filter(material -> me.isAdmin()
+                        || material.getOwner().getId().equals(me.userId())
+                        || (material.getSchoolClass() != null
+                                && accessibleClassIds.contains(material.getSchoolClass().getId())))
+                .map(this::toDto)
+                .toList();
     }
 
     public MaterialDto create(AppUserPrincipal me, CreateMaterialCommand command) {
@@ -69,6 +82,9 @@ public class MaterialService {
             throw ApiException.badRequest("INVALID_SIZE", "Dung lượng tệp không hợp lệ");
         }
         SchoolClass schoolClass = command.classId() == null ? null : classService.loadActive(command.classId());
+        if (schoolClass != null) {
+            classService.requireClassOwner(schoolClass, me);
+        }
 
         Material material = new Material();
         material.setName(command.name().trim());
@@ -78,7 +94,7 @@ public class MaterialService {
         material.setSchoolClass(schoolClass);
         material.setColor(isBlank(command.color()) ? DEFAULT_COLORS.get(parsedType) : command.color().trim());
         materialRepository.save(material);
-        auditService.log(owner, "MATERIAL_CREATED", "Material", material.getId(), material.getName());
+        auditService.record(owner, orgIdOf(material.getSchoolClass()), "MATERIAL_CREATED", "Material", material.getId(), material.getName());
         return toDto(material);
     }
 
@@ -86,11 +102,14 @@ public class MaterialService {
         Material material = materialRepository.findByIdAndDeletedAtIsNull(materialId)
                 .orElseThrow(() -> ApiException.notFound("Tài liệu", materialId));
         if (!me.isAdmin() && !material.getOwner().getId().equals(me.userId())) {
-            throw ApiException.forbidden("Bạn không phải chủ sở hữu của tài liệu này");
+            if (material.getSchoolClass() == null) {
+                throw ApiException.forbidden("Bạn không phải chủ sở hữu của tài liệu này");
+            }
+            classService.requireClassOwner(material.getSchoolClass(), me);
         }
         material.markDeleted();
         materialRepository.save(material);
-        auditService.logById(me.userId(), "MATERIAL_DELETED", "Material", materialId, material.getName());
+        auditService.record(me.userId(), orgIdOf(material.getSchoolClass()), "MATERIAL_DELETED", "Material", materialId, material.getName());
     }
 
     @Transactional(readOnly = true)
@@ -115,5 +134,10 @@ public class MaterialService {
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    private static Long orgIdOf(com.eduroom.backend.domain.SchoolClass schoolClass) {
+        return schoolClass == null || schoolClass.getOrganization() == null
+                ? null : schoolClass.getOrganization().getId();
     }
 }
