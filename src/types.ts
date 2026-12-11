@@ -45,6 +45,7 @@ export interface OrganizationItem {
   memberCount: number
   classCount: number
   myRole: string
+  myStatus?: string
   enabled: boolean
   // Cờ vận hành của tổ chức (FR-ORG-11); optional để tương thích dữ liệu cũ.
   timezone?: string

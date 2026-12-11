@@ -21,6 +21,7 @@ export function Sidebar({
   page,
   open,
   user,
+  canManageOrganization = false,
   organizationName,
   classCount,
   fileCount,
@@ -39,6 +40,7 @@ export function Sidebar({
   page: Page
   open: boolean
   user: AuthUser
+  canManageOrganization?: boolean
   organizationName: string
   classCount: number
   fileCount: number
@@ -257,6 +259,16 @@ export function Sidebar({
 
           <div className="nav-group">
             <span className="nav-label">Hệ thống</span>
+            {canManageOrganization && !isAdmin && (
+              <button
+                type="button"
+                className={`nav-item ${page === 'admin' ? 'is-active' : ''}`}
+                onClick={() => navigate('admin')}
+              >
+                <Icon name="verified_user" size={18} />
+                <span>Quản trị tổ chức</span>
+              </button>
+            )}
             <button
               type="button"
               className="nav-item"

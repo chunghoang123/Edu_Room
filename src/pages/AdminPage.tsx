@@ -7,6 +7,7 @@ import {
   ApiError,
   createOrganizationCourse,
   createOrganizationMember,
+  exportAuditLogsCsv,
   fetchAuditLogs,
   fetchClassAttendanceReport,
   fetchMyOrganizations,
@@ -745,6 +746,7 @@ export function AdminPage({
   onNotify,
   onOpenClasses,
   onReloadData,
+  orgAdminOnly = false,
 }: {
   user: AuthUser
   organizations: OrganizationItem[]
@@ -752,6 +754,8 @@ export function AdminPage({
   onNotify: (message: string) => void
   onOpenClasses: () => void
   onReloadData?: () => Promise<void>
+  /** Chỉ tổ chức mà người dùng là org-ADMIN ACTIVE mới chọn được; audit/export khóa theo tổ chức đang chọn. */
+  orgAdminOnly?: boolean
 }) {
   const [tab, setTab] = useState<AdminTab>('overview')
   const [orgList, setOrgList] = useState<OrganizationItem[]>(organizations)
@@ -789,9 +793,18 @@ export function AdminPage({
   const [busyUserId, setBusyUserId] = useState<number | null>(null)
   const [busyCourseId, setBusyCourseId] = useState<number | null>(null)
 
+  const scopedOrganizations = useMemo(
+    () =>
+      orgAdminOnly
+        ? orgList.filter(
+            (item) => item.myRole === 'ADMIN' && (!item.myStatus || item.myStatus === 'ACTIVE'),
+          )
+        : orgList,
+    [orgList, orgAdminOnly],
+  )
   const selectedOrganization = useMemo(
-    () => orgList.find((item) => item.id === organizationId) ?? orgList[0],
-    [organizationId, orgList],
+    () => scopedOrganizations.find((item) => item.id === organizationId) ?? scopedOrganizations[0],
+    [organizationId, scopedOrganizations],
   )
   const activeOrganizationId = selectedOrganization?.id ?? null
 
@@ -832,14 +845,14 @@ export function AdminPage({
   const loadAuditLogs = useCallback(async () => {
     setAuditLoading(true)
     try {
-      const logs = await fetchAuditLogs(0, 100)
+      const logs = await fetchAuditLogs(0, 100, orgAdminOnly ? activeOrganizationId : undefined)
       setAuditLogs(logs)
     } catch (loadError) {
       onNotify(errorMessage(loadError, 'Không tải được nhật ký hệ thống.'))
     } finally {
       setAuditLoading(false)
     }
-  }, [onNotify])
+  }, [onNotify, orgAdminOnly, activeOrganizationId])
 
   useEffect(() => {
     void loadOrganizationData()
@@ -1020,7 +1033,16 @@ export function AdminPage({
     }
   }
 
-  const exportAuditCsv = () => {
+  const exportAuditCsv = async () => {
+    if (orgAdminOnly) {
+      try {
+        await exportAuditLogsCsv(activeOrganizationId ?? undefined)
+        onNotify('Đã xuất nhật ký của tổ chức thành CSV.')
+      } catch (exportError) {
+        onNotify(errorMessage(exportError, 'Không xuất được CSV.'))
+      }
+      return
+    }
     const header = ['ID', 'Thời gian', 'Người thực hiện', 'Hành động', 'Đối tượng', 'ID đối tượng', 'Chi tiết']
     const escapeCsv = (value: string | number | null | undefined) =>
       `"${String(value ?? '').replaceAll('"', '""')}"`
@@ -1191,10 +1213,10 @@ export function AdminPage({
               value={activeOrganizationId ?? ''}
               onChange={(event) => setOrganizationId(Number(event.target.value))}
               aria-label="Chọn tổ chức"
-              disabled={orgList.length === 0}
+              disabled={scopedOrganizations.length === 0}
             >
-              {orgList.length === 0 && <option value="">Chưa có tổ chức</option>}
-              {orgList.map((item) => (
+              {scopedOrganizations.length === 0 && <option value="">Chưa có tổ chức</option>}
+              {scopedOrganizations.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
                 </option>

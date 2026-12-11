@@ -1319,8 +1319,9 @@ export function exportClassGradesCsv(classId: string | number): Promise<void> {
   )
 }
 
-export function exportAuditLogsCsv(): Promise<void> {
-  return downloadAuthenticatedBlob('/audit-logs/export', 'nhat-ky-kiem-toan.csv')
+export function exportAuditLogsCsv(organizationId?: number | null): Promise<void> {
+  const suffix = organizationId != null ? `?organizationId=${organizationId}` : ''
+  return downloadAuthenticatedBlob(`/audit-logs/export${suffix}`, 'nhat-ky-kiem-toan.csv')
 }
 
 // ---------------------------------------------------------------------------
@@ -1613,6 +1614,12 @@ export function updateOrganizationCourse(
   })
 }
 
-export function fetchAuditLogs(page = 0, size = 100): Promise<AuditLogItem[]> {
-  return request<AuditLogItem[]>(`/audit-logs?page=${page}&size=${size}`)
+export function fetchAuditLogs(page = 0, size = 100, organizationId?: number | null): Promise<AuditLogItem[]> {
+  const orgSuffix = organizationId != null ? `&organizationId=${organizationId}` : ''
+  return request<AuditLogItem[]>(`/audit-logs?page=${page}&size=${size}${orgSuffix}`)
+}
+
+/** Danh sách consent thuộc một tổ chức cho trang quản trị tổ chức (org-ADMIN hoặc ADMIN hệ thống). */
+export function fetchOrgConsents(organizationId: number): Promise<ConsentItem[]> {
+  return request<ConsentItem[]>(`/consents/organization/${organizationId}`)
 }

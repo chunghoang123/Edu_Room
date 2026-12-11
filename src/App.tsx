@@ -149,9 +149,13 @@ function App() {
     return () => window.removeEventListener('eduroom:session-expired', onExpired)
   }, [resetWorkspaceState])
 
-  // Chỉ tài khoản ADMIN mới được vào trang quản trị; các vai trò khác quay về tổng quan.
+  // Trang quản trị mở cho ADMIN hệ thống và org-ADMIN đang ACTIVE trong ít nhất một tổ chức.
   useEffect(() => {
-    if (session && session.user.role !== 'ADMIN' && page === 'admin') {
+    if (!session || page !== 'admin') return
+    const canManageOrganization = session.organizations.some(
+      (org) => org.myRole === 'ADMIN' && (!org.myStatus || org.myStatus === 'ACTIVE'),
+    )
+    if (session.user.role !== 'ADMIN' && !canManageOrganization) {
       setPage('dashboard')
     }
   }, [page, session])
@@ -400,12 +404,17 @@ function App() {
       ? assignments.filter((item) => item.status === 'open').length
       : assignments.filter((item) => item.status === 'grading').length
 
+  const canManageOrganization = session.organizations.some(
+    (org) => org.myRole === 'ADMIN' && (!org.myStatus || org.myStatus === 'ACTIVE'),
+  )
+
   return (
     <div className="app-shell" data-role={roleTheme}>
       <Sidebar
         page={page}
         open={sidebarOpen}
         user={session.user}
+        canManageOrganization={canManageOrganization}
         organizationName={organization?.name ?? 'Không gian cá nhân'}
         classCount={classes.length}
         fileCount={files.length}
@@ -442,9 +451,10 @@ function App() {
         />
 
         <main className="page-stage" key={page}>
-          {page === 'admin' && session.user.role === 'ADMIN' && (
+          {page === 'admin' && (session.user.role === 'ADMIN' || canManageOrganization) && (
             <AdminPage
               user={session.user}
+              orgAdminOnly={session.user.role !== 'ADMIN'}
               organizations={session.organizations}
               classes={classes}
               onNotify={notify}
