@@ -51,6 +51,8 @@ $env:VITE_API_PROXY_TARGET="http://localhost:18080"; npm run dev
 | Email | Mật khẩu | Vai trò |
 | --- | --- | --- |
 | `chung@eduroom.vn` | `Teacher123!` | Giáo viên (có lớp và dữ liệu mẫu) |
+| `mai.anh@eduroom.vn` | `Teacher123!` | Giáo viên, đồng thời là org-ADMIN của tổ chức demo (thấy mục Quản trị tổ chức) |
+| `assistant@eduroom.vn` | `Assistant123!` | Trợ giảng (giao diện nhóm giáo viên) |
 | `student01@eduroom.vn` | `Student123!` | Học sinh |
 | `admin@eduroom.vn` | `Admin123!` | Quản trị viên |
 
@@ -75,6 +77,10 @@ dùng `Student123!`. Danh sách đầy đủ ở `backend/README.md`.
   `allow_recording`/`allow_ai`/múi giờ/thời hạn lưu của tổ chức qua `PATCH /organizations/{id}/settings`.
 - **Thông báo:** chuông thông báo ở Topbar nhận thông báo in-app khi tạo/hủy buổi học,
   tạo bài tập và công bố điểm (`GET /api/notifications`, đánh dấu đã đọc).
+- **Quản trị tổ chức (org-ADMIN):** mục Quản trị tổ chức trong Sidebar cho org-ADMIN ACTIVE —
+  thành viên, khóa học, cài đặt tổ chức (múi giờ/cờ ghi hình/AI/thời hạn lưu), danh sách Consent
+  của tổ chức kèm ghi hộ/thu hồi, và nhật ký kiểm toán lọc theo tổ chức. Admin toàn hệ thống
+  dùng cùng trang với phạm vi mọi tổ chức của mình.
 
 ## Kiểm tra chất lượng
 

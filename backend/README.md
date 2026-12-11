@@ -41,7 +41,9 @@ Swagger UI: <http://localhost:8080/swagger-ui.html> (đổi cổng theo `SERVER_
 | --- | --- | --- |
 | `admin@eduroom.vn` | `Admin123!` | Quản trị viên |
 | `chung@eduroom.vn` | `Teacher123!` | Giáo viên (dữ liệu mẫu đầy đủ) |
-| `mai.anh@eduroom.vn`, `thu.ha@eduroom.vn`, `minh.quan@eduroom.vn`, `lan.phuong@eduroom.vn`, `duc.huy@eduroom.vn` | `Teacher123!` | Giáo viên các lớp còn lại |
+| `mai.anh@eduroom.vn` | `Teacher123!` | Giáo viên; org-ADMIN của tổ chức demo (trang Quản trị tổ chức) |
+| `thu.ha@eduroom.vn`, `minh.quan@eduroom.vn`, `lan.phuong@eduroom.vn`, `duc.huy@eduroom.vn` | `Teacher123!` | Giáo viên các lớp còn lại |
+| `assistant@eduroom.vn` | `Assistant123!` | Trợ giảng (thành viên tổ chức demo) |
 | `student01@eduroom.vn` … `student28@eduroom.vn` | `Student123!` | Học sinh |
 | `parent.minh@eduroom.vn` | `Parent123!` | Phụ huynh |
 
@@ -83,7 +85,7 @@ Biến môi trường chính: `SPRING_DATASOURCE_*` (chỉ đặt khi không dù
 | Việc cần làm | `GET /api/todos`, `POST /api/todos`, `PATCH /api/todos/{id}` (`{"done":true}`) |
 | Tin nhắn | `GET /api/conversations`, `GET/POST /api/conversations/{id}/messages` |
 | Khảo sát | `POST /api/sessions/{id}/polls`, `GET /api/polls/{id}`, `POST /api/polls/{id}/votes` |
-| Đồng thuận & kiểm toán | `POST /api/consents` (người giám hộ cho trẻ <16; org-ADMIN ghi hộ bằng `subjectUserId`), `GET /api/consents/mine`, `GET /api/audit-logs` (ADMIN) |
+| Đồng thuận & kiểm toán | `POST /api/consents` (người giám hộ cho trẻ <16; org-ADMIN ghi hộ bằng `subjectUserId` + `organizationId`), `GET /api/consents/mine`, `GET /api/consents/organization/{id}` (org-ADMIN của tổ chức hoặc ADMIN hệ thống), `GET /api/audit-logs` + `GET /api/audit-logs/export` (ADMIN hệ thống mọi phạm vi; org-ADMIN chỉ với `organizationId` của tổ chức mình quản lý) |
 | Thông báo | `GET /api/notifications?unreadOnly=`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `PATCH /api/notifications/read-all` |
 
 Quy ước lỗi thống nhất: `{ "code": "...", "message": "...", "fieldErrors": {...} | null }`.
